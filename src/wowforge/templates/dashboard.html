@@ -1,36 +1,61 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="heading">
-  <h1>The War Room</h1>
-  <p class="muted">{{ characters|length }} of 9 heroes on the roster</p>
+<section class="hero-head">
+  <div>
+    <h1>The War Room</h1>
+    <p class="muted">{{ characters|length }} of 9 heroes on the roster</p>
+  </div>
+  <div class="finder">
+    <input id="find" type="search" placeholder="Find a hero by name…" autocomplete="off" maxlength="12" autofocus>
+    <ul id="results" class="results" hidden></ul>
+    <p id="find-status" class="muted small"></p>
+  </div>
 </section>
 
 {% if characters %}
 <div class="grid">
   {% for c in characters %}
-  <article class="card" data-id="{{ c.id }}">
-    <h2>{{ c.name }}</h2>
-    <p class="realm">{{ c.realm }} · {{ c.region|upper }}</p>
-    <p>{{ c.race or "?" }} {{ c.spec or "" }} {{ c.character_class or "" }}</p>
-    <dl>
-      <dt>Level</dt><dd>{{ c.level or "—" }}</dd>
-      <dt>Item level</dt><dd>{{ c.item_level or "—" }}</dd>
-    </dl>
-    <p class="muted small">{% if c.last_synced_at %}Synced {{ c.last_synced_at.strftime("%Y-%m-%d %H:%M") }}{% else %}Not synced yet{% endif %}</p>
+  {% set cls = (c.character_class or "")|lower|replace(" ", "-") %}
+  <article class="card hero cls-{{ cls or 'none' }}" data-id="{{ c.id }}">
+    <div class="hero-top">
+      {% if c.thumbnail_url %}<img class="avatar" src="{{ c.thumbnail_url }}" alt="" loading="lazy">
+      {% else %}<div class="avatar blank">{{ c.name[:1] }}</div>{% endif %}
+      <div class="ident">
+        <h2>{{ c.name }}</h2>
+        <p class="clsline">{{ [c.race, c.spec, c.character_class]|select|join(" ") or "Unknown class" }}</p>
+        <p class="realm">{{ c.realm }} · {{ c.region|upper }}</p>
+      </div>
+      <div class="ilvl" title="Equipped item level"><span>{{ c.item_level or "—" }}</span><small>ilvl</small></div>
+    </div>
+    <footer class="hero-foot">
+      <span class="muted small">{% if c.last_synced_at %}Synced {{ c.last_synced_at.strftime("%b %-d, %H:%M") }}{% else %}Added by hand{% endif %}</span>
+      <span class="actions">
+        {% if c.profile_url %}<a href="{{ c.profile_url }}" target="_blank" rel="noopener" title="Raider.IO">R.IO</a>{% endif %}
+        <button class="icon refresh" title="Refresh from Raider.IO">↻</button>
+        <button class="icon remove" title="Remove from roster">✕</button>
+      </span>
+    </footer>
   </article>
   {% endfor %}
 </div>
 {% else %}
-<p class="empty">No heroes yet. Add one below, or wait for the armory sync.</p>
+<div class="card empty">
+  <h2>No heroes yet</h2>
+  <p>Type a character's name in the search box above and pick them from the list.</p>
+</div>
 {% endif %}
 
-<form id="add-character" class="card form">
-  <h2>Add a hero</h2>
-  <input name="name" placeholder="Name" required minlength="2" maxlength="32">
-  <input name="realm" placeholder="Realm" required>
-  <select name="region"><option>us</option><option>eu</option><option>kr</option><option>tw</option></select>
-  <button type="submit">Add</button>
-  <p class="error" id="add-error"></p>
-</form>
+<details class="manual">
+  <summary>Can't find them? Add by hand</summary>
+  <p class="muted small">The search only knows characters Raider.IO has seen (usually ones that have run dungeons or raids). Low-level alts may not show up until the Battle.net sync lands.</p>
+  <form id="add-character" class="form">
+    <input name="name" placeholder="Name (one word)" required pattern="[^\s\d]{2,12}">
+    <input name="realm" placeholder="Realm, e.g. Stormrage" required minlength="2">
+    <select name="region"><option>us</option><option>eu</option><option>kr</option><option>tw</option></select>
+    <button type="submit" name="mode" value="import">Look up</button>
+    <button type="submit" name="mode" value="manual" class="secondary">Just add it</button>
+    <p class="error" id="add-error"></p>
+  </form>
+</details>
 {% endblock %}
 {% block scripts %}<script src="/static/js/dashboard.js"></script>{% endblock %}

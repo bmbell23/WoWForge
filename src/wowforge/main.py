@@ -44,7 +44,7 @@ def health():
 
 @app.get("/", response_class=HTMLResponse)
 def dashboard(request: Request, db: Session = Depends(get_db)):
-    roster = db.scalars(select(Character).order_by(Character.name)).all()
+    roster = characters.list_characters(db)
     return templates.TemplateResponse(
         request, "dashboard.html", {"characters": roster, "version": app_version()}
     )
