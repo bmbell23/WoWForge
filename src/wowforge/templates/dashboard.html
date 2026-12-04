@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="heading">
+  <h1>The War Room</h1>
+  <p class="muted">{{ characters|length }} of 9 heroes on the roster</p>
+</section>
+
+{% if characters %}
+<div class="grid">
+  {% for c in characters %}
+  <article class="card" data-id="{{ c.id }}">
+    <h2>{{ c.name }}</h2>
+    <p class="realm">{{ c.realm }} · {{ c.region|upper }}</p>
+    <p>{{ c.race or "?" }} {{ c.spec or "" }} {{ c.character_class or "" }}</p>
+    <dl>
+      <dt>Level</dt><dd>{{ c.level or "—" }}</dd>
+      <dt>Item level</dt><dd>{{ c.item_level or "—" }}</dd>
+    </dl>
+    <p class="muted small">{% if c.last_synced_at %}Synced {{ c.last_synced_at.strftime("%Y-%m-%d %H:%M") }}{% else %}Not synced yet{% endif %}</p>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<p class="empty">No heroes yet. Add one below, or wait for the armory sync.</p>
+{% endif %}
+
+<form id="add-character" class="card form">
+  <h2>Add a hero</h2>
+  <input name="name" placeholder="Name" required minlength="2" maxlength="32">
+  <input name="realm" placeholder="Realm" required>
+  <select name="region"><option>us</option><option>eu</option><option>kr</option><option>tw</option></select>
+  <button type="submit">Add</button>
+  <p class="error" id="add-error"></p>
+</form>
+{% endblock %}
+{% block scripts %}<script src="/static/js/dashboard.js"></script>{% endblock %}

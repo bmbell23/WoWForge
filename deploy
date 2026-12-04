@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Rebuild and restart WoWForge from this checkout, then wait until it answers.
+# Migrations: run at startup by the app (scripts/container_startup.py → alembic upgrade head).
+set -euo pipefail
+cd "$(dirname "$0")"
+mkdir -p data logs
+
+docker compose up -d --build
+
+for _ in $(seq 1 45); do
+    if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 localhost:8019/health)" = 200 ]; then
+        echo "deploy: wowforge up on :8019 ($(cat version.txt 2>/dev/null || echo 'no version'))"
+        exit 0
+    fi
+    sleep 2
+done
+echo "deploy: wowforge did not answer 200 on :8019/health within 90 s" >&2
+docker logs --tail 20 wowforge_app >&2 || true
+exit 1
