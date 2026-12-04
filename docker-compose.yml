@@ -1,0 +1,46 @@
+name: wowforge
+
+services:
+  wowforge:
+    build: .
+    container_name: wowforge_app
+    restart: unless-stopped
+    ports:
+      - "8019:8019"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8019
+      - TZ=America/Denver
+      - DATABASE_URL=sqlite:////app/data/wowforge.db
+      - ENABLE_SCHEDULERS=true
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+    networks:
+      - wowforge_network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8019/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    logging:
+      driver: json-file
+      options:
+        max-size: "2m"
+        max-file: "10"
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+        reservations:
+          cpus: "0.25"
+          memory: 128M
+
+networks:
+  wowforge_network:
+    driver: bridge

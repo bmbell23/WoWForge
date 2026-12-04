@@ -1,0 +1,26 @@
+from datetime import datetime
+
+from sqlalchemy import DateTime, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy.orm import Mapped, mapped_column
+
+from wowforge.database import Base
+
+
+class Character(Base):
+    """One of Brandon's heroes. Armory fields get overwritten by the sync (#2)."""
+
+    __tablename__ = "characters"
+    __table_args__ = (UniqueConstraint("region", "realm", "name", name="uq_character"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(32))
+    realm: Mapped[str] = mapped_column(String(64))
+    region: Mapped[str] = mapped_column(String(4), default="us")
+    character_class: Mapped[str | None] = mapped_column(String(32))
+    race: Mapped[str | None] = mapped_column(String(32))
+    spec: Mapped[str | None] = mapped_column(String(32))
+    level: Mapped[int | None] = mapped_column(Integer)
+    item_level: Mapped[int | None] = mapped_column(Integer)
+    notes: Mapped[str | None] = mapped_column(Text)
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
