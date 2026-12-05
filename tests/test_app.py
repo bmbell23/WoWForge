@@ -11,18 +11,18 @@ def test_dashboard_empty(client):
 
 
 def test_character_crud(client):
-    r = client.post("/api/v1/characters", json={"name": "Aldric", "realm": "Stormrage"})
+    r = client.post("/api/v1/characters", json={"name": "Aldric", "surname": "Stormward"})
     assert r.status_code == 201
     cid = r.json()["id"]
     assert r.json()["region"] == "us"
 
-    assert client.post("/api/v1/characters", json={"name": "Aldric", "realm": "Stormrage"}).status_code == 409
+    assert client.post("/api/v1/characters", json={"name": "Aldric", "surname": "Stormward"}).status_code == 409
 
     r = client.patch(f"/api/v1/characters/{cid}", json={"item_level": 639, "spec": "Protection"})
     assert r.json()["item_level"] == 639
 
     page = client.get("/")
-    assert "Aldric" in page.text and "639" in page.text
+    assert "Aldric" in page.text and "Stormward" in page.text and "639" in page.text
 
     assert client.delete(f"/api/v1/characters/{cid}").status_code == 204
     assert client.get("/api/v1/characters").json() == []
@@ -30,7 +30,7 @@ def test_character_crud(client):
 
 
 def test_bad_region_rejected(client):
-    r = client.post("/api/v1/characters", json={"name": "Aldric", "realm": "Stormrage", "region": "xx"})
+    r = client.post("/api/v1/characters", json={"name": "Aldric", "surname": "Stormward", "region": "xx"})
     assert r.status_code == 422
 
 

@@ -7,20 +7,26 @@ from wowforge.database import Base
 
 
 class Character(Base):
-    """One of Brandon's heroes. Armory fields get overwritten by the sync (#2)."""
+    """One of Brandon's WoW Forever heroes. Realmless: name + surname is unique per region.
+
+    Armory fields are overwritten by every Battle.net lookup.
+    """
 
     __tablename__ = "characters"
-    __table_args__ = (UniqueConstraint("region", "realm", "name", name="uq_character"),)
+    __table_args__ = (UniqueConstraint("region", "name", "surname", name="uq_character"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(32))
-    realm: Mapped[str] = mapped_column(String(64))
+    surname: Mapped[str] = mapped_column(String(32))
     region: Mapped[str] = mapped_column(String(4), default="us")
+    ruleset: Mapped[str | None] = mapped_column(String(32))
+    faction: Mapped[str | None] = mapped_column(String(16))
     character_class: Mapped[str | None] = mapped_column(String(32))
     race: Mapped[str | None] = mapped_column(String(32))
     spec: Mapped[str | None] = mapped_column(String(32))
     level: Mapped[int | None] = mapped_column(Integer)
     item_level: Mapped[int | None] = mapped_column(Integer)
     notes: Mapped[str | None] = mapped_column(Text)
+    thumbnail_url: Mapped[str | None] = mapped_column(String(255))
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
