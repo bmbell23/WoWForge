@@ -28,18 +28,16 @@ p { margin: 0; }
 .hero-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1.5rem;
   flex-wrap: wrap; margin-bottom: 1.5rem; }
 .hero-head .muted { margin-top: .25rem; }
-.finder { position: relative; flex: 0 1 380px; width: 100%; }
-.finder input { width: 100%; padding: .7rem 1rem; font-size: 1rem; border-radius: 8px;
+.finder { display: flex; flex-wrap: wrap; gap: .5rem; flex: 0 1 460px; }
+.finder input { flex: 1; min-width: 200px; padding: .7rem 1rem; font-size: 1rem; border-radius: 8px;
   border: 1px solid var(--line); background: var(--navy-2); color: var(--text); }
 .finder input:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212,166,58,.2); }
-.finder > p { margin-top: .35rem; min-height: 1em; }
-.results { position: absolute; z-index: 10; top: 3rem; left: 0; right: 0; margin: 0; padding: .25rem;
-  list-style: none; background: var(--navy-2); border: 1px solid var(--gold); border-radius: 8px;
-  max-height: 380px; overflow-y: auto; box-shadow: 0 12px 30px rgba(0,0,0,.5); }
-.results li { display: flex; gap: .75rem; align-items: center; padding: .5rem; border-radius: 6px; cursor: pointer; }
-.results li:hover { background: var(--navy-3); }
-.results li.busy { opacity: .5; pointer-events: none; }
-.results img { width: 36px; height: 36px; border-radius: 6px; border: 2px solid var(--cls); }
+.finder select { padding: 0 .6rem; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--navy-2); color: var(--text); }
+.finder button { padding: 0 1.2rem; border: 0; border-radius: 8px; background: var(--gold);
+  color: var(--navy); font-weight: 800; cursor: pointer; }
+.finder button:disabled { opacity: .5; }
+.finder > p { width: 100%; min-height: 1em; }
 
 .grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
 .card { background: var(--navy-2); border: 1px solid var(--line); border-radius: 10px; padding: 1rem; }
@@ -54,15 +52,15 @@ p { margin: 0; }
 .ident { flex: 1; min-width: 0; }
 .ident h2 { font-size: 1.3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .clsline { color: var(--cls); font-weight: 600; font-size: .9rem; }
-.realm { color: var(--muted); font-size: .85rem; }
-.ilvl { text-align: center; line-height: 1; padding: .4rem .6rem; border-radius: 8px;
+.sub { color: var(--muted); font-size: .85rem; }
+.surname { color: var(--text); font-weight: 600; }
+.lvl { text-align: center; line-height: 1; padding: .4rem .6rem; border-radius: 8px;
   background: var(--navy); border: 1px solid var(--line); min-width: 64px; }
-.ilvl span { display: block; font-size: 1.6rem; font-weight: 800; color: var(--gold-soft); }
-.ilvl small { color: var(--muted); font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; }
+.lvl span { display: block; font-size: 1.6rem; font-weight: 800; color: var(--gold-soft); }
+.lvl small { color: var(--muted); font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; }
 .hero-foot { display: flex; justify-content: space-between; align-items: center;
   border-top: 1px solid var(--line); padding-top: .6rem; }
 .actions { display: flex; gap: .4rem; align-items: center; }
-.actions a { color: var(--gold); font-size: .75rem; font-weight: 700; text-decoration: none; }
 .icon { background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 6px;
   width: 28px; height: 28px; cursor: pointer; }
 .icon:hover { color: var(--gold-soft); border-color: var(--gold); }

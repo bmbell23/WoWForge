@@ -3,13 +3,14 @@
 <section class="hero-head">
   <div>
     <h1>The War Room</h1>
-    <p class="muted">{{ characters|length }} of 9 heroes on the roster</p>
+    <p class="muted">{{ characters|length }} of 9 heroes on the roster · WoW Forever</p>
   </div>
-  <div class="finder">
-    <input id="find" type="search" placeholder="Find a hero by name…" autocomplete="off" maxlength="12" autofocus>
-    <ul id="results" class="results" hidden></ul>
+  <form id="finder" class="finder">
+    <input name="full" type="search" placeholder="Full name, e.g. Flintt Fireforge" autocomplete="off" required autofocus>
+    <select name="region" title="Region"><option>us</option><option>eu</option><option>kr</option><option>tw</option></select>
+    <button type="submit">Find</button>
     <p id="find-status" class="muted small"></p>
-  </div>
+  </form>
 </section>
 
 {% if characters %}
@@ -21,17 +22,19 @@
       {% if c.thumbnail_url %}<img class="avatar" src="{{ c.thumbnail_url }}" alt="" loading="lazy">
       {% else %}<div class="avatar blank">{{ c.name[:1] }}</div>{% endif %}
       <div class="ident">
-        <h2>{{ c.name }}</h2>
-        <p class="clsline">{{ [c.race, c.spec, c.character_class]|select|join(" ") or "Unknown class" }}</p>
-        <p class="realm">{{ c.realm }} · {{ c.region|upper }}</p>
+        <h2>{{ c.name }} <span class="surname">{{ c.surname }}</span></h2>
+        <p class="clsline">{{ [c.race, c.spec, c.character_class]|select|join(" ") or "Class unknown" }}</p>
+        <p class="sub">{{ c.ruleset or "Ruleset unknown" }} · {{ c.region|upper }}</p>
       </div>
-      <div class="ilvl" title="Equipped item level"><span>{{ c.item_level or "—" }}</span><small>ilvl</small></div>
+      <div class="lvl" title="Level"><span>{{ c.level or "—" }}</span><small>level</small></div>
     </div>
     <footer class="hero-foot">
-      <span class="muted small">{% if c.last_synced_at %}Synced {{ c.last_synced_at.strftime("%b %-d, %H:%M") }}{% else %}Added by hand{% endif %}</span>
+      <span class="muted small">
+        {% if c.item_level %}ilvl {{ c.item_level }} · {% endif %}
+        {% if c.last_synced_at %}Synced {{ c.last_synced_at.strftime("%b %-d, %H:%M") }}{% else %}Added by hand{% endif %}
+      </span>
       <span class="actions">
-        {% if c.profile_url %}<a href="{{ c.profile_url }}" target="_blank" rel="noopener" title="Raider.IO">R.IO</a>{% endif %}
-        <button class="icon refresh" title="Refresh from Raider.IO">↻</button>
+        <button class="icon refresh" title="Refresh from Battle.net">↻</button>
         <button class="icon remove" title="Remove from roster">✕</button>
       </span>
     </footer>
@@ -41,19 +44,18 @@
 {% else %}
 <div class="card empty">
   <h2>No heroes yet</h2>
-  <p>Type a character's name in the search box above and pick them from the list.</p>
+  <p>Type a hero's full Forever name (first name and surname) above and press Find.</p>
 </div>
 {% endif %}
 
 <details class="manual">
-  <summary>Can't find them? Add by hand</summary>
-  <p class="muted small">The search only knows characters Raider.IO has seen (usually ones that have run dungeons or raids). Low-level alts may not show up until the Battle.net sync lands.</p>
+  <summary>Not found? Add by hand</summary>
+  <p class="muted small">Battle.net only lists Forever characters from level 10, and only after they've logged out once. Add younger ones by hand; ↻ fills them in later.</p>
   <form id="add-character" class="form">
-    <input name="name" placeholder="Name (one word)" required pattern="[^\s\d]{2,12}">
-    <input name="realm" placeholder="Realm, e.g. Stormrage" required minlength="2">
+    <input name="name" placeholder="First name" required pattern="[^\s\d]{2,12}">
+    <input name="surname" placeholder="Surname" required pattern="[^\s\d]{2,12}">
     <select name="region"><option>us</option><option>eu</option><option>kr</option><option>tw</option></select>
-    <button type="submit" name="mode" value="import">Look up</button>
-    <button type="submit" name="mode" value="manual" class="secondary">Just add it</button>
+    <button type="submit">Just add it</button>
     <p class="error" id="add-error"></p>
   </form>
 </details>
