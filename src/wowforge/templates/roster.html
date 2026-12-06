@@ -95,10 +95,14 @@
     <div class="cov-row cov-head" role="row"><span>Profession</span><span>Planned by</span><span>Learned by</span><span>Status</span></div>
     {% for p in r.coverage %}
     <div class="cov-row{% if p.gaps %} has-gap{% endif %}" role="row">
-      <strong class="cov-name">{{ p.name }}{% set notes = p.planned_by|selectattr("why")|list %}{% if notes %}
-        <span class="info" tabindex="0" aria-label="Why these classes">i<span class="tip">{% for x in notes %}<b>{{ x.character_class }}:</b> {{ x.why }}{% if not loop.last %}<br>{% endif %}{% endfor %}</span></span>{% endif %}</strong>
+      <strong class="cov-name">{{ p.name }}</strong>
       <span class="cov-planned">
         {% for x in p.planned_by %}<span class="cname cls-{{ x.character_class|lower|replace(' ', '-') }}">{{ x.character_class }}</span>{% else %}<span class="muted">nobody</span>{% endfor %}
+        {% set notes = p.planned_by|selectattr("why")|list %}{% if notes %}
+        <span class="info" tabindex="0" role="button" aria-label="Why these classes">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="4.6" r="1" fill="currentColor"/><rect x="7.2" y="6.8" width="1.6" height="5" rx=".8" fill="currentColor"/></svg>
+          <span class="tip">{% for x in notes %}<span class="tip-row"><b>{{ x.character_class }}</b> {{ x.why }}</span>{% endfor %}</span>
+        </span>{% endif %}
       </span>
       <span class="cov-learned">
         {% for x in p.learned_by %}
