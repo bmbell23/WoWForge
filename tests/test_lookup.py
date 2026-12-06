@@ -39,7 +39,7 @@ def test_lookup_fills_card_and_sheet(client, fake_site):
     assert (c["ruleset"], c["faction"], c["guild"]) == ("Roleplay PvP", "Alliance", "The Dread Vanguard")
     assert c["render_url"].endswith("main-raw.png") and c["thumbnail_url"].endswith("avatar.jpg")
 
-    page = client.get("/").text
+    page = client.get("/heroes").text
     assert "Night Elf Beast Mastery Hunter" in page and "&lt;The Dread Vanguard&gt;" in page
 
     sheet = client.get(f"/c/{c['id']}").text

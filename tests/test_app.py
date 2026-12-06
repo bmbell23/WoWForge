@@ -5,7 +5,7 @@ def test_health(client):
 
 
 def test_dashboard_empty(client):
-    r = client.get("/")
+    r = client.get("/heroes")
     assert r.status_code == 200
     assert "0 of 9 heroes" in r.text
 
@@ -21,7 +21,7 @@ def test_character_crud(client):
     r = client.patch(f"/api/v1/characters/{cid}", json={"item_level": 639, "spec": "Protection"})
     assert r.json()["item_level"] == 639
 
-    page = client.get("/")
+    page = client.get("/heroes")
     assert "Aldric" in page.text and "Stormward" in page.text and "Protection" in page.text
 
     assert client.delete(f"/api/v1/characters/{cid}").status_code == 204

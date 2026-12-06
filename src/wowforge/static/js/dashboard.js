@@ -55,7 +55,7 @@ document.querySelectorAll(".hero").forEach((card) => {
 $("#add-character")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   try {
-    await api("/api/v1/characters", { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(e.target))) });
+    await api("/api/v1/characters", { method: "POST", body: JSON.stringify(Object.fromEntries([...new FormData(e.target)].filter(([, v]) => v !== ""))) });
     location.reload();
   } catch (err) {
     $("#add-error").textContent = err.message;

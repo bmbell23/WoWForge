@@ -12,6 +12,10 @@
   <header class="topbar">
     <div class="topbar-in">
       <a class="brand" href="/"><img class="crest" src="/static/img/crest-128.png" alt=""><span>WoW<b>Forge</b></span></a>
+      <nav class="nav">
+        <a href="/" {% if nav == "roster" %}class="on"{% endif %}>Roster</a>
+        <a href="/heroes" {% if nav == "heroes" %}class="on"{% endif %}>Heroes</a>
+      </nav>
       <span class="ver">v{{ version }}</span>
     </div>
   </header>
