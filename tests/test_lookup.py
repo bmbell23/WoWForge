@@ -1,76 +1,106 @@
+import json
+
 import pytest
 
-from wowforge.services import battlenet
+from wowforge.services import armory
 
-PROFILE = {
-    "name": "Flintt", "surname": "Fireforge", "level": 42,
-    "race": {"name": "Dwarf"}, "character_class": {"name": "Paladin"},
-    "faction": {"type": "ALLIANCE", "name": "Alliance"},
-    "ruleset": {"id": 15}, "equipped_item_level": 38,
+RECORD = {
+    "name": "Flintt Fireforge", "level": 17, "race": "Dwarf", "className": "Paladin",
+    "faction": "ALLIANCE", "guild": "Dwarf", "region": "us", "serverType": "pvp_rp",
+    "avatar": "https://render.worldofwarcraft.com/forever-us/a-avatar.jpg",
+    "render": "https://render.worldofwarcraft.com/forever-us/a-main-raw.png",
+    "averageIlvl": 10, "gearscore": 85,
+    "items": [
+        {"slot": "SHIRT", "slotName": "Shirt", "id": 6117, "name": "Squire's Shirt", "quality": "COMMON", "ilvl": 1},
+        {"slot": "CHEST", "slotName": "Chest", "id": 9765, "name": "Cadet Vest of the Bear", "quality": "UNCOMMON", "ilvl": 15},
+    ],
+    "stats": {"health": 727, "strength": 56, "powerType": "Mana", "power": 489},
+    "talents": [{"active": True, "trees": [{"name": "Holy", "points": 5}, {"name": "Protection", "points": 3}]}],
 }
-MEDIA = {"assets": [{"key": "avatar", "value": "https://render.worldofwarcraft.com/a.jpg"}]}
+PAGE = f'<html><script type="application/json" id="char-data">{json.dumps(RECORD)}</script></html>'
+
+
+class FakeResp:
+    def __init__(self, status, text="", ctype="text/html"):
+        self.status_code, self.text, self.headers = status, text, {"content-type": ctype}
+
+    def json(self):
+        return json.loads(self.text)
 
 
 @pytest.fixture
-def fake_bnet(monkeypatch):
+def fake_site(monkeypatch):
     calls = []
 
-    def _get(region, path):
-        calls.append((region, path))
-        if path.endswith("/character-media"):
-            return MEDIA
-        if path == "/profile/wow/character/flintt-fireforge":
-            return PROFILE
-        return None
+    class FakeClient:
+        def __init__(self, **kw): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
 
-    monkeypatch.setattr(battlenet, "_get", _get)
+        def get(self, url):
+            calls.append(url)
+            # the real site is case-insensitive and redirects a wrong ruleset to the right one
+            if url.lower().endswith("/flintt-fireforge") and "/c/forever/us/" in url:
+                return FakeResp(200, PAGE)
+            if "/c/forever/" in url:
+                return FakeResp(200, "<html>no data</html>")
+            return FakeResp(404, '{"error":"not found"}', "application/json")
+
+    monkeypatch.setattr(armory.httpx, "Client", FakeClient)
     return calls
 
 
-def test_lookup_fills_card_and_is_idempotent(client, fake_bnet):
-    body = {"name": "flintt", "surname": "FIREFORGE", "region": "us"}
-    r = client.post("/api/v1/characters/lookup", json=body)
+def test_lookup_by_name_fills_card_and_sheet(client, fake_site):
+    r = client.post("/api/v1/characters/lookup", json={"name": "Flintt", "surname": "Fireforge"})
     assert r.status_code == 201, r.text
     c = r.json()
     assert (c["name"], c["surname"], c["race"], c["character_class"], c["level"]) == \
-        ("Flintt", "Fireforge", "Dwarf", "Paladin", 42)
-    assert c["ruleset"] == "Roleplay PvP" and c["faction"] == "Alliance"
-    assert c["thumbnail_url"].startswith("https://") and c["last_synced_at"]
-    assert ("us", "/profile/wow/character/flintt-fireforge") in fake_bnet
-
-    assert client.post("/api/v1/characters/lookup", json=body).json()["id"] == c["id"]
-    assert len(client.get("/api/v1/characters").json()) == 1
+        ("Flintt", "Fireforge", "Dwarf", "Paladin", 17)
+    assert (c["ruleset"], c["faction"], c["guild"], c["gearscore"]) == ("Roleplay PvP", "Alliance", "Dwarf", 85)
 
     page = client.get("/").text
-    assert "Dwarf Paladin" in page and "Roleplay PvP" in page and "cls-paladin" in page
+    assert "Dwarf Paladin" in page and "&lt;Dwarf&gt;" in page and f'href="/c/{c["id"]}"' in page
+
+    sheet = client.get(f"/c/{c['id']}").text
+    assert "Cadet Vest of the Bear" in sheet and "q-uncommon" in sheet
+    assert sheet.index("Cadet Vest") < sheet.index("Squire")  # chest before shirt
+    assert "Holy" in sheet and "727" in sheet and "pvp_rp/Flintt-Fireforge" in sheet
 
     assert client.post(f"/api/v1/characters/{c['id']}/refresh").status_code == 200
+    assert fake_site[-1].endswith("/c/forever/us/pvp_rp/Flintt-Fireforge")  # refresh uses the known ruleset
 
 
-def test_unknown_character_is_404_with_hint(client, fake_bnet):
-    r = client.post("/api/v1/characters/lookup", json={"name": "Borbei", "surname": "Nobody"})
-    assert r.status_code == 404
-    assert "level 10" in r.json()["detail"]
+def test_lookup_by_pasted_link_is_idempotent(client, fake_site):
+    url = "https://armorywowforever.com/c/forever/us/pvp_rp/Flintt-Fireforge"
+    a = client.post("/api/v1/characters/lookup", json={"url": url}).json()
+    b = client.post("/api/v1/characters/lookup", json={"name": "flintt", "surname": "fireforge"}).json()
+    assert a["id"] == b["id"] and len(client.get("/api/v1/characters").json()) == 1
 
 
-def test_missing_keys_is_503(client, monkeypatch):
-    battlenet._token["value"] = None
-    monkeypatch.setattr(battlenet, "get_settings", lambda: type("S", (), {"bnet_client_id": "", "bnet_client_secret": ""})())
-    r = client.post("/api/v1/characters/lookup", json={"name": "Flintt", "surname": "Fireforge"})
-    assert r.status_code == 503
-    assert "keys" in r.json()["detail"]
+def test_unknown_character_is_404(client, fake_site):
+    r = client.post("/api/v1/characters/lookup", json={"name": "Zzqx", "surname": "Qqzx"})
+    assert r.status_code == 404 and "Check the spelling" in r.json()["detail"]
+    assert any("/api/character/forever/us/normal/Zzqx-Qqzx" in u for u in fake_site)  # api fallback tried
+
+
+def test_bad_link_and_empty_body_are_422(client):
+    assert client.post("/api/v1/characters/lookup", json={"url": "https://example.com/x"}).status_code == 422
+    assert client.post("/api/v1/characters/lookup", json={}).status_code == 422
 
 
 def test_name_parts_are_one_word_each(client):
     for name, surname in (("Flintt Fireforge", "X"), ("Bob2", "Smith"), ("x", "Smith")):
-        r = client.post("/api/v1/characters", json={"name": name, "surname": surname})
-        assert r.status_code == 422, name
+        assert client.post("/api/v1/characters", json={"name": name, "surname": surname}).status_code == 422
     assert client.post("/api/v1/characters", json={"name": "Éowyn", "surname": "Löwe"}).status_code == 201
 
 
-def test_slug_and_ruleset_shapes():
-    assert battlenet.slug("Flintt", "Fireforge") == "flintt-fireforge"
-    assert battlenet.slug("Éowyn", "Löwe") == "%C3%A9owyn-l%C3%B6we"
-    assert battlenet._ruleset(15) == "Roleplay PvP"
-    assert battlenet._ruleset({"id": 2, "name": "Normal"}) == "Normal"
-    assert battlenet._ruleset("PvP") == "PvP"
+def test_sheet_without_armory_record(client):
+    cid = client.post("/api/v1/characters", json={"name": "Borbei", "surname": "Stone"}).json()["id"]
+    assert "No gear yet" in client.get(f"/c/{cid}").text
+    assert client.get("/c/999").status_code == 404
+
+
+def test_parse_url():
+    assert armory.parse_url("https://armorywowforever.com/c/forever/us/pvp_rp/Flintt-Fireforge") == \
+        ("us", "pvp_rp", "Flintt", "Fireforge")
+    assert armory.parse_url("https://armorywowforever.com/c/forever/eu/normal/Solo") is None

@@ -21,11 +21,12 @@ $("#finder")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = Object.fromEntries(new FormData(e.target));
   const status = $("#find-status");
-  const n = splitName(f.full);
-  if (!n) { status.textContent = "Type the first name and surname, e.g. Flintt Fireforge."; return; }
+  const isUrl = /armorywowforever\.com\/c\//.test(f.full);
+  const n = isUrl ? { url: f.full.trim() } : splitName(f.full);
+  if (!n) { status.textContent = "Type the first name and surname, e.g. Flintt Fireforge, or paste an armory link."; return; }
   const btn = e.target.querySelector("button");
   btn.disabled = true;
-  status.textContent = `Asking Battle.net for ${n.name} ${n.surname}…`;
+  status.textContent = `Asking the armory for ${n.url ? "that hero" : n.name + " " + n.surname}…`;
   try {
     await api("/api/v1/characters/lookup", { method: "POST", body: JSON.stringify({ ...n, region: f.region }) });
     location.reload();

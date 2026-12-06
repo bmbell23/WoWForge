@@ -6,8 +6,8 @@
     <p class="muted">{{ characters|length }} of 9 heroes on the roster · WoW Forever</p>
   </div>
   <form id="finder" class="finder">
-    <input name="full" type="search" placeholder="Full name, e.g. Flintt Fireforge" autocomplete="off" required autofocus>
-    <select name="region" title="Region"><option>us</option><option>eu</option><option>kr</option><option>tw</option></select>
+    <input name="full" type="search" placeholder="Flintt Fireforge, or paste an armory link" autocomplete="off" required autofocus>
+    <select name="region" title="Region"><option>us</option><option>eu</option></select>
     <button type="submit">Find</button>
     <p id="find-status" class="muted small"></p>
   </form>
@@ -18,23 +18,23 @@
   {% for c in characters %}
   {% set cls = (c.character_class or "")|lower|replace(" ", "-") %}
   <article class="card hero cls-{{ cls or 'none' }}" data-id="{{ c.id }}">
-    <div class="hero-top">
+    <a class="hero-top" href="/c/{{ c.id }}">
       {% if c.thumbnail_url %}<img class="avatar" src="{{ c.thumbnail_url }}" alt="" loading="lazy">
       {% else %}<div class="avatar blank">{{ c.name[:1] }}</div>{% endif %}
       <div class="ident">
         <h2>{{ c.name }} <span class="surname">{{ c.surname }}</span></h2>
         <p class="clsline">{{ [c.race, c.spec, c.character_class]|select|join(" ") or "Class unknown" }}</p>
-        <p class="sub">{{ c.ruleset or "Ruleset unknown" }} · {{ c.region|upper }}</p>
+        <p class="sub">{% if c.guild %}&lt;{{ c.guild }}&gt; · {% endif %}{{ c.ruleset or "Ruleset unknown" }} · {{ c.region|upper }}</p>
       </div>
       <div class="lvl" title="Level"><span>{{ c.level or "—" }}</span><small>level</small></div>
-    </div>
+    </a>
     <footer class="hero-foot">
       <span class="muted small">
-        {% if c.item_level %}ilvl {{ c.item_level }} · {% endif %}
+        {% if c.item_level %}ilvl {{ c.item_level }} · {% endif %}{% if c.gearscore %}GS {{ c.gearscore }} · {% endif %}
         {% if c.last_synced_at %}Synced {{ c.last_synced_at.strftime("%b %-d, %H:%M") }}{% else %}Added by hand{% endif %}
       </span>
       <span class="actions">
-        <button class="icon refresh" title="Refresh from Battle.net">↻</button>
+        <button class="icon refresh" title="Refresh from the armory">↻</button>
         <button class="icon remove" title="Remove from roster">✕</button>
       </span>
     </footer>
@@ -44,17 +44,17 @@
 {% else %}
 <div class="card empty">
   <h2>No heroes yet</h2>
-  <p>Type a hero's full Forever name (first name and surname) above and press Find.</p>
+  <p>Type a hero's full Forever name (first name and surname) above, or paste their armorywowforever.com link, and press Find.</p>
 </div>
 {% endif %}
 
 <details class="manual">
   <summary>Not found? Add by hand</summary>
-  <p class="muted small">Battle.net only lists Forever characters from level 10, and only after they've logged out once. Add younger ones by hand; ↻ fills them in later.</p>
+  <p class="muted small">Brand-new characters reach the armory after they've logged out once. Add them by hand; ↻ fills them in later.</p>
   <form id="add-character" class="form">
     <input name="name" placeholder="First name" required pattern="[^\s\d]{2,12}">
     <input name="surname" placeholder="Surname" required pattern="[^\s\d]{2,12}">
-    <select name="region"><option>us</option><option>eu</option><option>kr</option><option>tw</option></select>
+    <select name="region"><option>us</option><option>eu</option></select>
     <button type="submit">Just add it</button>
     <p class="error" id="add-error"></p>
   </form>
