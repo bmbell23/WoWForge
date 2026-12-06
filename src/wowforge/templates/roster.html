@@ -51,14 +51,24 @@
     </a>
     {% else %}
     <div class="hero-top">
-      <div class="avatar blank ghost" aria-hidden="true">{{ s.character_class[:1] }}</div>
+      <div class="avatar blank ghost" title="Not on the armory yet (shows up from level 10)">{{ s.character_class[:1] }}</div>
       <div class="ident">
         <h2 class="ghost-title">{{ s.character_class }}</h2>
         <p class="clsline">Planned: {{ [s.planned_race, s.character_class]|select|join(" ") }}</p>
       </div>
-      <div class="lvl" title="Level"><span>{{ s.level or "—" }}</span><small>level</small></div>
+      <label class="lvl lvl-edit" title="Not on the armory yet: type the level">
+        <input type="number" class="manual-level" min="1" max="60" inputmode="numeric" placeholder="—"
+               value="{{ s.manual_level or '' }}" data-slot="{{ s.id }}" aria-label="{{ s.character_class }} level">
+        <small>level</small></label>
     </div>
     {% endif %}
+
+    <ul class="tree-row">
+      {% for t in s.trees %}
+      <li class="tree{% if t.top %} top{% endif %}{% if not t.points %} none{% endif %}" title="{{ t.name }}: {{ t.points }} points">
+        <img src="{{ t.icon }}" alt="{{ t.name }}" loading="lazy"><b>{{ t.points }}</b></li>
+      {% endfor %}
+    </ul>
 
     <ul class="chips">
       {% for p in s.planned_profs %}
@@ -74,15 +84,6 @@
       {% endfor %}
     </ul>
 
-    {% if not c %}
-    <div class="pending">
-      <label class="lvl-in">Level
-        <input type="number" class="manual-level" min="1" max="60" inputmode="numeric" placeholder="0"
-               value="{{ s.manual_level or '' }}" data-slot="{{ s.id }}" aria-label="{{ s.character_class }} level">
-      </label>
-      <p class="muted small">Not on the armory yet (shows up from level 10)</p>
-    </div>
-    {% endif %}
 
   </article>
   {% endfor %}

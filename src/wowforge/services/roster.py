@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from wowforge.models import Character, Roster, RosterSlot
-from wowforge.services import armory
+from wowforge.services import armory, talents
 
 MAX_LEVEL = 60
 SECONDARIES = ("Cooking", "Fishing", "First Aid")
@@ -134,6 +134,7 @@ def summary(roster: Roster) -> dict:
             "character": None if c is None else {
                 "id": c.id, "name": c.name, "surname": c.surname, "race": c.race, "level": c.level,
                 "character_class": c.character_class, "thumbnail_url": c.thumbnail_url},
+            "trees": talents.trees(s.character_class, c.armory_json if c is not None else None),
             "learned": primaries,
             "unplanned": [p for p in primaries if p["name"] not in planned],
             "secondaries": {n: {"skill": sec[n]["skill"], "max": sec[n]["max"]}

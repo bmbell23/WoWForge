@@ -231,11 +231,7 @@ a.hero-top:hover h2 { text-decoration: underline; text-decoration-color: var(--c
 .chip.planned { background: transparent; border: 1px dashed #4a5d8c; color: var(--muted); padding-left: .6rem; }
 .chip.unplanned { border-color: #d98a3a; background: rgba(217,138,58,.12); }
 .chip.unplanned em { font-style: normal; font-size: .66rem; color: #f0b36e; text-transform: uppercase; letter-spacing: .06em; }
-.pending { display: flex; flex-direction: column; gap: .35rem; }
-.lvl-in { display: inline-flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; }
-.lvl-in input { width: 4.5rem; padding: .4rem .5rem; text-align: center; font-size: 1.05rem; font-weight: 700; border-radius: 8px;
   border: 1px solid var(--line); background: rgba(8,16,36,.7); color: var(--gold-soft); }
-.lvl-in input:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px rgba(212,166,58,.22); }
 .info { position: relative; display: inline-grid; place-items: center; width: 1.1em; height: 1.1em;
   margin-left: .35rem; border: 1px solid var(--muted); border-radius: 50%; color: var(--muted);
   font: italic 700 .7rem/1 Georgia, serif; cursor: help; vertical-align: middle; }
@@ -309,3 +305,19 @@ a.hero-top:hover h2 { text-decoration: underline; text-decoration-color: var(--c
   .gear { grid-template-columns: 1fr; }
 }
 .cov-name { white-space: nowrap; }
+
+/* talent trees on slot cards */
+.tree-row { list-style: none; margin: .1rem 0 0; padding: 0; display: flex; gap: .45rem; }
+.tree { display: flex; align-items: center; gap: .35rem; padding: .2rem .55rem .2rem .2rem; border-radius: 8px;
+  background: var(--navy); border: 1px solid var(--line); }
+.tree img { width: 26px; height: 26px; border-radius: 5px; }
+.tree b { font-variant-numeric: tabular-nums; color: var(--text); min-width: 1.2em; text-align: center; }
+.tree.none { opacity: .45; } .tree.none img { filter: grayscale(1); }
+.tree.top { border-color: var(--cls); box-shadow: 0 0 10px -2px var(--cls); }
+.tree.top b { color: var(--gold-soft); }
+/* placeholder level lives in the level pill so every card is the same height */
+.lvl-edit input { width: 2.4em; padding: 0; border: 0; background: none; color: var(--gold-soft);
+  font: 800 1.35rem/1 var(--font); text-align: center; -moz-appearance: textfield; }
+.lvl-edit input::-webkit-outer-spin-button, .lvl-edit input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.lvl-edit input:focus { outline: none; } .lvl-edit:focus-within { border-color: var(--gold); }
+.lvl-edit { cursor: text; }
