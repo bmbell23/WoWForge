@@ -84,12 +84,6 @@
     </div>
     {% endif %}
 
-    {% if s.why %}
-    <details class="why">
-      <summary title="{{ s.why }}">Why this build</summary>
-      <p>{{ s.why }}</p>
-    </details>
-    {% endif %}
   </article>
   {% endfor %}
 </div>
@@ -100,7 +94,8 @@
     <div class="cov-row cov-head" role="row"><span>Profession</span><span>Planned by</span><span>Learned by</span><span>Status</span></div>
     {% for p in r.coverage %}
     <div class="cov-row{% if p.gaps %} has-gap{% endif %}" role="row">
-      <strong class="cov-name">{{ p.name }}</strong>
+      <strong class="cov-name">{{ p.name }}{% set notes = p.planned_by|selectattr("why")|list %}{% if notes %}
+        <span class="info" tabindex="0" aria-label="Why these classes">i<span class="tip">{% for x in notes %}<b>{{ x.character_class }}:</b> {{ x.why }}{% if not loop.last %}<br>{% endif %}{% endfor %}</span></span>{% endif %}</strong>
       <span class="cov-planned">
         {% for x in p.planned_by %}<span class="cname cls-{{ x.character_class|lower|replace(' ', '-') }}">{{ x.character_class }}</span>{% else %}<span class="muted">nobody</span>{% endfor %}
       </span>

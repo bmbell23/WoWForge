@@ -120,7 +120,7 @@ def summary(roster: Roster) -> dict:
         planned = [p for p in (s.planned_prof_1, s.planned_prof_2) if p]
         profs = _learned(c)
         primaries = [p for p in profs if p["primary"]]
-        ref = {"slot_id": s.id, "character_class": s.character_class}
+        ref = {"slot_id": s.id, "character_class": s.character_class, "why": s.why}
         for p in planned:
             plans.setdefault(p, []).append(dict(ref))
         for p in primaries:
