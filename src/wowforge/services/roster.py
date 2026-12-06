@@ -21,20 +21,20 @@ SEED = [
      "Engineering has always been huge for warriors (sappers, grenades, nets). Forever also adds new "
      "tanking swords and maces, thrown weapons, and armor sets to Blacksmithing. The two miners supply the ore."),
     ("Paladin", "Dwarf", "Mining", "Blacksmithing", "Main ore supplier."),
+    ("Druid", "Night Elf", "Herbalism", "Alchemy",
+     "Travel form makes the druid the fastest herb farmer. Second alchemist."),
+    ("Shaman", "Dwarf", "Skinning", "Leatherworking",
+     "Makes its own mail. Forever's new LW patterns for Dragonscale and Elemental suit a shaman."),
+    ("Priest", "Human", "Herbalism", "Alchemy", "Self-supplied potions and flasks."),
+    ("Hunter", "Night Elf", "Skinning", "Leatherworking",
+     "Skinning comes naturally while levelling a hunter. Forever adds a custom saddle "
+     "(up to 5% mounted speed at max level) and new bags."),
     ("Rogue", "Gnome", "Engineering", "Mining",
      "Best fit in the group: in Forever the gnome racial means devices fail 20% less often. "
      "Mining keeps the rogue self-sufficient and adds a second miner."),
     ("Mage", "Gnome", "Tailoring", "Enchanting", "The classic caster pair; neither needs a gatherer."),
     ("Warlock", "Human", "Tailoring", "Enchanting",
      "Second tailor and second enchanter, doubling up the cooldowns."),
-    ("Priest", "Human", "Herbalism", "Alchemy", "Self-supplied potions and flasks."),
-    ("Druid", "Night Elf", "Herbalism", "Alchemy",
-     "Travel form makes the druid the fastest herb farmer. Second alchemist."),
-    ("Hunter", "Night Elf", "Skinning", "Leatherworking",
-     "Skinning comes naturally while levelling a hunter. Forever adds a custom saddle "
-     "(up to 5% mounted speed at max level) and new bags."),
-    ("Shaman", "Dwarf", "Skinning", "Leatherworking",
-     "Makes its own mail. Forever's new LW patterns for Dragonscale and Elemental suit a shaman."),
 ]
 
 

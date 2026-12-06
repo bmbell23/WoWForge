@@ -120,7 +120,7 @@ def test_coverage_gaps_and_unplanned(db, roster):
 
     herb = cov["Herbalism"]
     assert [x["character_class"] for x in herb["unplanned"]] == ["Paladin"]
-    assert [x["character_class"] for x in herb["gaps"]] == ["Priest", "Druid"]
+    assert [x["character_class"] for x in herb["gaps"]] == ["Druid", "Priest"]
     assert [x["character_class"] for x in cov["Blacksmithing"]["gaps"]] == ["Warrior", "Paladin"]
 
     pal_slot = next(x for x in s["slots"] if x["character_class"] == "Paladin")
