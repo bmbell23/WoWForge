@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from wowforge.database import get_db
 from wowforge.models import Character
-from wowforge.services import battlenet
+from wowforge.services import armory
 
 router = APIRouter(tags=["characters"])
 
@@ -44,6 +44,9 @@ class CharacterOut(BaseModel):
     surname: str
     region: str
     ruleset: str | None = None
+    ruleset_slug: str | None = None
+    guild: str | None = None
+    render_url: str | None = None
     faction: str | None = None
     character_class: str | None = None
     race: str | None = None
@@ -56,9 +59,11 @@ class CharacterOut(BaseModel):
 
 
 class LookupIn(BaseModel):
-    name: str = Field(pattern=NAME)
-    surname: str = Field(pattern=NAME)
-    region: str = Field(default="us", pattern="^(us|eu|kr|tw)$")
+    """Either an armory link (Blizzard's or armorywowforever.com), or name + surname + region."""
+    url: str | None = None
+    name: str | None = Field(default=None, pattern=NAME)
+    surname: str | None = Field(default=None, pattern=NAME)
+    region: str = Field(default="us", pattern="^(us|eu)$")
 
 
 def _get(db: Session, character_id: int) -> Character:
@@ -70,8 +75,8 @@ def _get(db: Session, character_id: int) -> Character:
 
 def _lookup(region: str, name: str, surname: str) -> dict:
     try:
-        return battlenet.character(region, name, surname)
-    except battlenet.LookupFailed as e:
+        return armory.character(region, name, surname)
+    except armory.LookupFailed as e:
         raise HTTPException(e.status, str(e))
 
 
@@ -100,8 +105,17 @@ def create_character(body: CharacterIn, db: Session = Depends(get_db)):
 
 @router.post("/characters/lookup", response_model=CharacterOut, status_code=201)
 def lookup_character(body: LookupIn, db: Session = Depends(get_db)):
-    """Find a Forever character on Battle.net and add it (or refresh it if already there)."""
-    data = _lookup(body.region, body.name, body.surname)
+    """Find a Forever character on the armory and add it (or refresh it if already there)."""
+    if body.url:
+        parsed = armory.parse_link(body.url)
+        if not parsed:
+            raise HTTPException(422, "That isn't a WoW Forever armory character link")
+        region, name, surname = parsed
+    elif body.name and body.surname:
+        region, name, surname = body.region, body.name, body.surname
+    else:
+        raise HTTPException(422, "Give a first name and surname, or paste an armory link")
+    data = _lookup(region, name, surname)
     c = db.scalars(select(Character).where(
         Character.region == data["region"],
         func.lower(Character.name) == data["name"].lower(),
