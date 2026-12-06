@@ -13,11 +13,11 @@
 .cls-hunter { --cls: #aad372; } .cls-mage { --cls: #3fc7eb; }
 .cls-monk { --cls: #00ff98; } .cls-paladin { --cls: #f48cba; }
 .cls-priest { --cls: #ffffff; } .cls-rogue { --cls: #fff468; }
-.cls-shaman { --cls: #0070dd; } .cls-warlock { --cls: #8788ee; }
+.cls-shaman { --cls: #2b8cff; } .cls-warlock { --cls: #8788ee; }
 .cls-warrior { --cls: #c69b6d; }
 
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
+html { scroll-behavior: smooth; background: var(--navy); min-height: 100%; }
 body { margin: 0; font-family: var(--font); color: var(--text); line-height: 1.4;
   background:
     radial-gradient(900px 500px at 15% -5%, rgba(212,166,58,.10), transparent 60%),
