@@ -2,22 +2,24 @@
 {% block title %}{{ c.name }} {{ c.surname }} · WoWForge{% endblock %}
 {% block content %}
 {% set cls = (c.character_class or "")|lower|replace(" ", "-") %}
+{% set bg = ((p.render or {}).background or {}).url %}
 <a class="back" href="/">← The War Room</a>
 <div class="sheet cls-{{ cls or 'none' }}">
   <section class="card portrait">
-    {% if c.render_url %}<img class="render" src="{{ c.render_url }}" alt="{{ c.name }}">
-    {% elif c.thumbnail_url %}<img class="avatar" src="{{ c.thumbnail_url }}" alt="">{% endif %}
+    <div class="stage"{% if bg %} style="background-image:url('{{ bg }}')"{% endif %}>
+      {% if c.render_url %}<img class="render" src="{{ c.render_url }}" alt="{{ c.name }}">
+      {% elif c.thumbnail_url %}<img class="avatar" src="{{ c.thumbnail_url }}" alt="">{% endif %}
+    </div>
     <h1>{{ c.name }} <span class="surname">{{ c.surname }}</span></h1>
-    <p class="clsline">{{ [c.race, c.character_class]|select|join(" ") or "Class unknown" }}</p>
+    <p class="clsline">{{ [c.race, c.spec, c.character_class]|select|join(" ") or "Class unknown" }}</p>
     <p class="sub">{% if c.guild %}&lt;{{ c.guild }}&gt; · {% endif %}{{ c.ruleset or "Ruleset unknown" }} · {{ c.region|upper }}</p>
     <div class="badges">
       <span class="badge"><b>{{ c.level or "—" }}</b><small>level</small></span>
-      <span class="badge"><b>{{ c.item_level or "—" }}</b><small>avg ilvl</small></span>
-      <span class="badge"><b>{{ c.gearscore or "—" }}</b><small>gearscore</small></span>
+      {% for s in specs %}<span class="badge{% if s.active %} on{% endif %}"><b>{{ s.spentPoints or 0 }}</b><small>{{ s.name }}</small></span>{% endfor %}
     </div>
     <p class="muted small">
       {% if c.last_synced_at %}Synced {{ c.last_synced_at.strftime("%b %-d, %H:%M") }} · {% endif %}
-      <a class="back" href="{{ armory_url }}" target="_blank" rel="noopener">armory ↗</a>
+      <a class="back" href="{{ armory_url }}" target="_blank" rel="noopener">Blizzard armory ↗</a>
     </p>
   </section>
 
@@ -27,36 +29,51 @@
       {% if items %}
       <ul class="gear">
         {% for i in items %}
-        <li class="q-{{ (i.quality or 'common')|lower }}">
+        <li class="q-{{ i.quality }}">
           {% if i.icon %}<img src="{{ i.icon }}" alt="" loading="lazy">{% endif %}
           <span><a href="https://www.wowhead.com/forever/item={{ i.id }}" target="_blank" rel="noopener">{{ i.name }}</a><br>
-          <span class="slot">{{ i.slotName }} · ilvl {{ i.ilvl }}{% if i.enchant %} · {{ i.enchant }}{% endif %}</span></span>
+          <span class="slot">{{ i.slot_name }}{% if i.kind %} · {{ i.kind }}{% endif %}{% for s in i.stats %} · {{ s }}{% endfor %}</span>
+          {% for e in i.enchants %}<br><span class="enchant">{{ e }}</span>{% endfor %}</span>
         </li>
         {% endfor %}
       </ul>
       {% else %}<p class="muted">No gear yet. Press ↻ on the War Room card once the armory knows this hero.</p>{% endif %}
     </section>
 
-    {% if stats %}
+    {% if professions %}
     <section class="card panel">
-      <h2>Stats</h2>
-      <dl class="stats">
-        {% for key, label in [("health","Health"),("power",stats.powerType or "Power"),("strength","Strength"),
-             ("agility","Agility"),("stamina","Stamina"),("intellect","Intellect"),("spirit","Spirit"),
-             ("armor","Armor"),("attackPower","Attack power"),("meleeCrit","Melee crit %"),
-             ("spellPower","Spell power"),("spellCrit","Spell crit %"),("healing","Healing"),
-             ("defense","Defense"),("dodge","Dodge %"),("parry","Parry %"),("block","Block %")] %}
-          {% if stats[key] %}<div><dt>{{ label }}</dt><dd>{{ stats[key] }}</dd></div>{% endif %}
+      <h2>Professions</h2>
+      <ul class="profs">
+        {% for pr in professions %}
+        <li>
+          {% if pr.icon %}<img src="{{ pr.icon }}" alt="">{% endif %}
+          <span class="pname">{{ pr.name }}{% if not pr.primary %} <small class="muted">secondary</small>{% endif %}</span>
+          <span class="bar"><i style="width: {{ (100 * pr.skill / pr.max) if pr.max else 0 }}%"></i></span>
+          <span class="pskill">{{ pr.skill }} / {{ pr.max }}</span>
+        </li>
         {% endfor %}
-      </dl>
+      </ul>
     </section>
     {% endif %}
 
-    {% if trees %}
+    {% if stat_groups %}
     <section class="card panel">
-      <h2>Talents</h2>
+      <h2>Stats</h2>
+      <div class="statgroups">
+        {% for g in stat_groups %}
+        <div><h3>{{ g.name }}</h3>
+          <dl class="stats">{% for k, v in g.rows %}<div><dt>{{ k }}</dt><dd>{{ v }}</dd></div>{% endfor %}</dl>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
+    {% if pets %}
+    <section class="card panel">
+      <h2>Pets</h2>
       <div class="trees">
-        {% for t in trees %}<span class="badge"><b>{{ t.points }}</b><small>{{ t.name }}</small></span>{% endfor %}
+        {% for pet in pets %}<span class="badge{% if pet.active %} on{% endif %}"><b>{{ pet.name }}</b><small>Lv {{ pet.level }} {{ (pet.family or {}).name }}</small></span>{% endfor %}
       </div>
     </section>
     {% endif %}

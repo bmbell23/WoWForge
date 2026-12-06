@@ -28,10 +28,9 @@ class Character(Base):
     spec: Mapped[str | None] = mapped_column(String(32))
     level: Mapped[int | None] = mapped_column(Integer)
     item_level: Mapped[int | None] = mapped_column(Integer)
-    gearscore: Mapped[int | None] = mapped_column(Integer)
     notes: Mapped[str | None] = mapped_column(Text)
     thumbnail_url: Mapped[str | None] = mapped_column(String(255))
     render_url: Mapped[str | None] = mapped_column(String(255))
-    armory_json: Mapped[str | None] = mapped_column(Text)  # full record: gear, stats, talents
+    armory_json: Mapped[str | None] = mapped_column(Text)  # full armory profile: gear, stats, professions, talents
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

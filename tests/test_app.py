@@ -22,7 +22,7 @@ def test_character_crud(client):
     assert r.json()["item_level"] == 639
 
     page = client.get("/")
-    assert "Aldric" in page.text and "Stormward" in page.text and "639" in page.text
+    assert "Aldric" in page.text and "Stormward" in page.text and "Protection" in page.text
 
     assert client.delete(f"/api/v1/characters/{cid}").status_code == 204
     assert client.get("/api/v1/characters").json() == []

@@ -30,7 +30,7 @@
     </a>
     <footer class="hero-foot">
       <span class="muted small">
-        {% if c.item_level %}ilvl {{ c.item_level }} · {% endif %}{% if c.gearscore %}GS {{ c.gearscore }} · {% endif %}
+        
         {% if c.last_synced_at %}Synced {{ c.last_synced_at.strftime("%b %-d, %H:%M") }}{% else %}Added by hand{% endif %}
       </span>
       <span class="actions">
@@ -44,7 +44,7 @@
 {% else %}
 <div class="card empty">
   <h2>No heroes yet</h2>
-  <p>Type a hero's full Forever name (first name and surname) above, or paste their armorywowforever.com link, and press Find.</p>
+  <p>Type a hero's full Forever name (first name and surname) above, or paste their armory link, and press Find.</p>
 </div>
 {% endif %}
 

@@ -53,22 +53,17 @@ def dashboard(request: Request, db: Session = Depends(get_db)):
     )
 
 
-SLOT_ORDER = ["HEAD", "NECK", "SHOULDER", "BACK", "CHEST", "SHIRT", "TABARD", "WRIST",
-              "HANDS", "WAIST", "LEGS", "FEET", "FINGER_1", "FINGER_2", "TRINKET_1",
-              "TRINKET_2", "MAIN_HAND", "OFF_HAND", "RANGED"]
-
-
 @app.get("/c/{character_id}", response_class=HTMLResponse)
 def character_page(character_id: int, request: Request, db: Session = Depends(get_db)):
     c = db.get(Character, character_id)
     if c is None:
         raise HTTPException(404, "character not found")
-    rec = json.loads(c.armory_json) if c.armory_json else {}
-    items = sorted(rec.get("items", []),
-                   key=lambda i: SLOT_ORDER.index(i["slot"]) if i.get("slot") in SLOT_ORDER else 99)
-    trees = next((t["trees"] for t in rec.get("talents", []) if t.get("active")), [])
+    prof = json.loads(c.armory_json) if c.armory_json else {}
     return templates.TemplateResponse(request, "character.html", {
-        "c": c, "items": items, "stats": rec.get("stats") or {}, "trees": trees,
-        "armory_url": armory.armory_url(c.region, c.ruleset_slug, c.name, c.surname),
+        "c": c, "p": prof,
+        "items": armory.gear(prof), "stat_groups": armory.stat_groups(prof),
+        "professions": armory.professions(prof),
+        "specs": prof.get("specs") or [], "pets": prof.get("pets") or [],
+        "armory_url": armory.armory_url(c.region, c.name, c.surname),
         "version": app_version(),
     })

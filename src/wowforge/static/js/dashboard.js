@@ -21,7 +21,7 @@ $("#finder")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = Object.fromEntries(new FormData(e.target));
   const status = $("#find-status");
-  const isUrl = /armorywowforever\.com\/c\//.test(f.full);
+  const isUrl = /^https?:\/\//i.test(f.full.trim());
   const n = isUrl ? { url: f.full.trim() } : splitName(f.full);
   if (!n) { status.textContent = "Type the first name and surname, e.g. Flintt Fireforge, or paste an armory link."; return; }
   const btn = e.target.querySelector("button");

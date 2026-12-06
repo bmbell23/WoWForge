@@ -46,7 +46,6 @@ class CharacterOut(BaseModel):
     ruleset: str | None = None
     ruleset_slug: str | None = None
     guild: str | None = None
-    gearscore: int | None = None
     render_url: str | None = None
     faction: str | None = None
     character_class: str | None = None
@@ -60,7 +59,7 @@ class CharacterOut(BaseModel):
 
 
 class LookupIn(BaseModel):
-    """Either a full armorywowforever.com link, or name + surname + region."""
+    """Either an armory link (Blizzard's or armorywowforever.com), or name + surname + region."""
     url: str | None = None
     name: str | None = Field(default=None, pattern=NAME)
     surname: str | None = Field(default=None, pattern=NAME)
@@ -74,9 +73,9 @@ def _get(db: Session, character_id: int) -> Character:
     return c
 
 
-def _lookup(region: str, name: str, surname: str, ruleset: str | None = None) -> dict:
+def _lookup(region: str, name: str, surname: str) -> dict:
     try:
-        return armory.character(region, name, surname, ruleset or "normal")
+        return armory.character(region, name, surname)
     except armory.LookupFailed as e:
         raise HTTPException(e.status, str(e))
 
@@ -108,15 +107,15 @@ def create_character(body: CharacterIn, db: Session = Depends(get_db)):
 def lookup_character(body: LookupIn, db: Session = Depends(get_db)):
     """Find a Forever character on the armory and add it (or refresh it if already there)."""
     if body.url:
-        parsed = armory.parse_url(body.url)
+        parsed = armory.parse_link(body.url)
         if not parsed:
-            raise HTTPException(422, "That isn't an armorywowforever.com character link")
-        region, ruleset, name, surname = parsed
+            raise HTTPException(422, "That isn't a WoW Forever armory character link")
+        region, name, surname = parsed
     elif body.name and body.surname:
-        region, ruleset, name, surname = body.region, None, body.name, body.surname
+        region, name, surname = body.region, body.name, body.surname
     else:
         raise HTTPException(422, "Give a first name and surname, or paste an armory link")
-    data = _lookup(region, name, surname, ruleset)
+    data = _lookup(region, name, surname)
     c = db.scalars(select(Character).where(
         Character.region == data["region"],
         func.lower(Character.name) == data["name"].lower(),
@@ -132,7 +131,7 @@ def lookup_character(body: LookupIn, db: Session = Depends(get_db)):
 @router.post("/characters/{character_id}/refresh", response_model=CharacterOut)
 def refresh_character(character_id: int, db: Session = Depends(get_db)):
     c = _get(db, character_id)
-    _apply(c, _lookup(c.region, c.name, c.surname, c.ruleset_slug))
+    _apply(c, _lookup(c.region, c.name, c.surname))
     db.commit()
     return c
 

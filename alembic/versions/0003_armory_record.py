@@ -1,4 +1,4 @@
-"""armory record: ruleset slug, guild, gearscore, render and the full JSON
+"""armory record: ruleset slug, guild, render and the full profile JSON
 
 Revision ID: 0003
 Revises: 0002
@@ -14,7 +14,6 @@ depends_on = None
 COLUMNS = [
     ("ruleset_slug", sa.String(16)),
     ("guild", sa.String(64)),
-    ("gearscore", sa.Integer),
     ("render_url", sa.String(255)),
     ("armory_json", sa.Text),
 ]
