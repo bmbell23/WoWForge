@@ -308,3 +308,4 @@ a.hero-top:hover h2 { text-decoration: underline; text-decoration-color: var(--c
   .profs .bar { grid-column: 1 / -1; grid-row: 2; }
   .gear { grid-template-columns: 1fr; }
 }
+.cov-name { white-space: nowrap; }
