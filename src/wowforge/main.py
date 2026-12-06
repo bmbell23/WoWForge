@@ -13,8 +13,9 @@ from sqlalchemy.orm import Session
 from wowforge.config import get_settings
 from wowforge.database import get_db
 from wowforge.models import Character
-from wowforge.routes import characters, modelviewer
+from wowforge.routes import characters, modelviewer, rosters
 from wowforge.services import armory
+from wowforge.services import roster as roster_svc
 
 PKG = Path(__file__).parent
 VERSION_FILE = PKG.parents[1] / "version.txt"
@@ -48,6 +49,7 @@ app = FastAPI(title="WoWForge", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=PKG / "static"), name="static")
 templates = Jinja2Templates(directory=PKG / "templates")
 app.include_router(characters.router, prefix="/api/v1")
+app.include_router(rosters.router, prefix="/api/v1")
 app.include_router(modelviewer.router)
 
 
@@ -57,6 +59,14 @@ def health():
 
 
 @app.get("/", response_class=HTMLResponse)
+def roster_page(request: Request, db: Session = Depends(get_db)):
+    r = roster_svc.load(db)
+    return templates.TemplateResponse(request, "roster.html", {
+        "r": roster_svc.summary(r) if r else None, "version": app_version(),
+    })
+
+
+@app.get("/heroes", response_class=HTMLResponse)
 def dashboard(request: Request, db: Session = Depends(get_db)):
     roster = characters.list_characters(db)
     return templates.TemplateResponse(

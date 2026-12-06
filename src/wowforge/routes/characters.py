@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from wowforge.database import get_db
 from wowforge.models import Character
 from wowforge.services import armory, modelview
+from wowforge.services import roster as roster_svc
 
 router = APIRouter(tags=["characters"])
 
@@ -108,6 +109,8 @@ def create_character(body: CharacterIn, db: Session = Depends(get_db)):
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, f"{body.name} {body.surname} ({body.region.upper()}) is already on the roster")
+    roster_svc.link_character(db, c)
+    db.commit()
     return c
 
 
@@ -133,6 +136,7 @@ def lookup_character(body: LookupIn, db: Session = Depends(get_db)):
         c = Character(name=data["name"], surname=data["surname"], region=data["region"])
         db.add(c)
     _apply(c, data)
+    roster_svc.link_character(db, c)
     db.commit()
     return c
 
@@ -143,6 +147,7 @@ def refresh_character(character_id: int, db: Session = Depends(get_db)):
     data = _lookup(c.region, c.name, c.surname)
     _add_model(data)
     _apply(c, data)
+    roster_svc.link_character(db, c)
     db.commit()
     return c
 
@@ -152,11 +157,14 @@ def update_character(character_id: int, body: CharacterPatch, db: Session = Depe
     c = _get(db, character_id)
     for k, v in body.model_dump(exclude_unset=True).items():
         setattr(c, k, v)
+    roster_svc.link_character(db, c)
     db.commit()
     return c
 
 
 @router.delete("/characters/{character_id}", status_code=204)
 def delete_character(character_id: int, db: Session = Depends(get_db)):
-    db.delete(_get(db, character_id))
+    c = _get(db, character_id)
+    roster_svc.unlink_character(db, c.id)
+    db.delete(c)
     db.commit()

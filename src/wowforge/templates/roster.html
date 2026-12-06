@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% set nav = "roster" %}
+{% block title %}{{ r.name if r else "Roster" }} · WoWForge{% endblock %}
+{% block content %}
+{% if r %}
+<section class="banner roster-banner" data-roster="{{ r.id }}">
+  {% if r.faction == "Alliance" %}<img class="banner-crest" src="/static/img/crest-128.png" alt="Alliance crest">
+  {% else %}<span class="faction-text">{{ r.faction }}</span>{% endif %}
+  <div class="banner-text">
+    <p class="eyebrow">{{ r.faction }} · {{ r.region|upper }}{% if r.ruleset %} · {{ r.ruleset }}{% endif %}</p>
+    <h1>{{ r.name }}</h1>
+    <p class="levels-big">Levels <b>{{ r.total_level }}</b> <span>/ {{ r.max_level }}</span></p>
+    <div class="bar big" role="progressbar" aria-valuemin="0" aria-valuemax="{{ r.max_level }}" aria-valuenow="{{ r.total_level }}">
+      <i style="width: {{ r.percent }}%"></i>
+    </div>
+    <p class="muted small bar-note">{{ r.percent }}% of the way to a full set of level-60s</p>
+  </div>
+  <dl class="mini-stats">
+    <div><dt>Linked</dt><dd>{{ r.linked }}<span>/{{ r.slot_count }}</span></dd></div>
+    <div><dt>At 60</dt><dd>{{ r.at_max }}<span>/{{ r.slot_count }}</span></dd></div>
+  </dl>
+</section>
+{% else %}
+<section class="banner">
+  <img class="banner-crest" src="/static/img/crest-128.png" alt="">
+  <div class="banner-text"><h1>No roster yet</h1><p class="muted">Rosters are created by the database migration.</p></div>
+</section>
+{% endif %}
+
+
+{% if r %}
+<div class="grid slots">
+  {% for s in r.slots %}
+  {% set c = s.character %}
+  <article class="card hero slot cls-{{ s.class_slug }}{% if not c %} placeholder{% endif %}" data-slot="{{ s.id }}">
+    {% if c %}
+    <a class="hero-top" href="/c/{{ c.id }}">
+      {% if c.thumbnail_url %}<img class="avatar" src="{{ c.thumbnail_url }}" alt="" loading="lazy">
+      {% else %}<div class="avatar blank">{{ c.name[:1] }}</div>{% endif %}
+      <div class="ident">
+        <h2>{{ c.name }} <span class="surname">{{ c.surname }}</span></h2>
+        <p class="clsline">{{ [c.race, c.character_class]|select|join(" ") }}</p>
+      </div>
+      <div class="lvl" title="Level"><span>{{ s.level or "—" }}</span><small>level</small></div>
+    </a>
+    {% else %}
+    <div class="hero-top">
+      <div class="avatar blank ghost" title="Not on the armory yet (shows up from level 10)">{{ s.character_class[:1] }}</div>
+      <div class="ident">
+        <h2 class="ghost-title">{{ s.character_class }}</h2>
+        <p class="clsline">Planned: {{ [s.planned_race, s.character_class]|select|join(" ") }}</p>
+      </div>
+      <label class="lvl lvl-edit" title="Not on the armory yet: type the level">
+        <input type="number" class="manual-level" min="1" max="60" inputmode="numeric" placeholder="—"
+               value="{{ s.manual_level or '' }}" data-slot="{{ s.id }}" aria-label="{{ s.character_class }} level">
+        <small>level</small></label>
+    </div>
+    {% endif %}
+
+    <ul class="tree-row">
+      {% for t in s.trees %}
+      <li class="tree{% if t.top %} top{% endif %}{% if not t.points %} none{% endif %}" title="{{ t.name }}: {{ t.points }} points">
+        <img src="{{ t.icon }}" alt="{{ t.name }}" loading="lazy"><b>{{ t.points }}</b></li>
+      {% endfor %}
+    </ul>
+
+    <ul class="chips">
+      {% for p in s.planned_profs %}
+        {% set got = s.learned|selectattr("name", "equalto", p)|first %}
+        {% if got %}
+        <li class="chip learned" title="{{ p }} {{ got.skill }} / {{ got.max }}">{% if got.icon %}<img src="{{ got.icon }}" alt="" loading="lazy">{% endif %}{{ p }} <b>{{ got.skill }}/{{ got.max }}</b></li>
+        {% else %}
+        <li class="chip planned" title="{{ p }}: planned, not learned yet">{{ p }}</li>
+        {% endif %}
+      {% endfor %}
+      {% for got in s.unplanned %}
+      <li class="chip unplanned" title="{{ got.name }} is not in the plan for this slot">{% if got.icon %}<img src="{{ got.icon }}" alt="" loading="lazy">{% endif %}{{ got.name }} <b>{{ got.skill }}/{{ got.max }}</b> <em>unplanned</em></li>
+      {% endfor %}
+    </ul>
+
+
+  </article>
+  {% endfor %}
+</div>
+
+<section class="panel card coverage">
+  <h2>Profession coverage</h2>
+  <div class="cov-table" role="table">
+    <div class="cov-row cov-head" role="row"><span>Profession</span><span>Classes</span><span>Learned by</span><span>Status</span></div>
+    {% for p in r.coverage %}
+    <div class="cov-row{% if p.gaps %} has-gap{% endif %}" role="row">
+      <strong class="cov-name">{{ p.name }}</strong>
+      <span class="cov-planned">
+        {% for x in p.planned_by %}<span class="cname cls-{{ x.character_class|lower|replace(' ', '-') }}">{{ x.character_class }}</span>{% else %}<span class="muted">nobody</span>{% endfor %}
+        {% set notes = p.planned_by|selectattr("why")|list %}{% if notes %}
+        <span class="info" tabindex="0" role="button" aria-label="Why these classes">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="4.6" r="1" fill="currentColor"/><rect x="7.2" y="6.8" width="1.6" height="5" rx=".8" fill="currentColor"/></svg>
+          <span class="tip">{% for x in notes %}<span class="tip-row"><b>{{ x.character_class }}</b> {{ x.why }}</span>{% endfor %}</span>
+        </span>{% endif %}
+      </span>
+      <span class="cov-learned">
+        {% for x in p.learned_by %}
+        <span class="learner cls-{{ x.character_class|lower|replace(' ', '-') }}" title="{{ x.character_class }} {{ x.skill }} / {{ x.max }}">
+          <span class="cname">{{ x.character_class }}</span>
+          <span class="bar mini"><i style="width: {{ (100 * x.skill / x.max)|round|int if x.max else 0 }}%"></i></span>
+          <b>{{ x.skill }}/{{ x.max }}</b>
+        </span>
+        {% else %}<span class="muted">nobody yet</span>{% endfor %}
+      </span>
+      <span class="cov-flag">
+        {% if p.gaps %}<span class="flag gap" title="Planned but not learned: {{ p.gaps|map(attribute='character_class')|join(', ') }}">&#9888; {{ p.gaps|length }} to learn</span>{% endif %}
+        {% if p.unplanned %}<span class="flag extra" title="Learned but not planned: {{ p.unplanned|map(attribute='character_class')|join(', ') }}">+ {{ p.unplanned|length }} unplanned</span>{% endif %}
+        {% if not p.gaps and not p.unplanned %}<span class="flag ok">&#10003; covered</span>{% endif %}
+      </span>
+    </div>
+    {% endfor %}
+  </div>
+
+  <h2 class="sec-title">Secondary professions</h2>
+  <div class="table-wrap">
+    <table class="sec-table">
+      <thead><tr><th>Character</th>{% for n in r.secondary_names %}<th>{{ n }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for s in r.slots %}
+        <tr class="cls-{{ s.class_slug }}">
+          <th scope="row"><span class="cname">{% if s.character %}{{ s.character.name }} {{ s.character.surname }}{% else %}{{ s.character_class }}{% endif %}</span></th>
+          {% for n in r.secondary_names %}
+          {% set v = s.secondaries.get(n) %}
+          <td>{% if v %}<b>{{ v.skill }}</b><span class="muted">/{{ v.max }}</span>{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+{% endblock %}
+{% block scripts %}<script src="/static/js/roster.js"></script>{% endblock %}
