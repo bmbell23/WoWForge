@@ -123,3 +123,6 @@ a.hero-top:hover h2 { text-decoration: underline; text-decoration-color: var(--c
 .statgroups { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 .statgroups h3 { margin: 0 0 .3rem; font-size: .85rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
 .statgroups .stats { grid-template-columns: 1fr; }
+.brand { display: inline-flex; align-items: center; gap: .5rem; }
+.brand .crest { height: 32px; width: auto; }
+.crest-big { width: 120px; height: auto; opacity: .9; margin-bottom: .75rem; }
