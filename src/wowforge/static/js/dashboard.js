@@ -1,3 +1,5 @@
+// Wrapped so `$` here never clobbers jQuery's global `$` (the 3D viewer needs it).
+(() => {
 const $ = (s) => document.querySelector(s);
 const api = async (url, opts = {}) => {
   const res = await fetch(url, { headers: { "Content-Type": "application/json" }, ...opts });
@@ -39,12 +41,12 @@ $("#finder")?.addEventListener("submit", async (e) => {
 // --- card actions ------------------------------------------------------
 document.querySelectorAll(".hero").forEach((card) => {
   const id = card.dataset.id, name = card.querySelector("h2").textContent.trim();
-  card.querySelector(".refresh").addEventListener("click", async (e) => {
+  card.querySelector(".refresh")?.addEventListener("click", async (e) => {
     e.target.classList.add("spin");
     try { await api(`/api/v1/characters/${id}/refresh`, { method: "POST" }); location.reload(); }
     catch (err) { e.target.classList.remove("spin"); alert(err.message); }
   });
-  card.querySelector(".remove").addEventListener("click", async () => {
+  card.querySelector(".remove")?.addEventListener("click", async () => {
     if (!confirm(`Remove ${name} from the roster?`)) return;
     await api(`/api/v1/characters/${id}`, { method: "DELETE" });
     card.remove();
@@ -61,3 +63,5 @@ $("#add-character")?.addEventListener("submit", async (e) => {
     $("#add-error").textContent = err.message;
   }
 });
+
+})();

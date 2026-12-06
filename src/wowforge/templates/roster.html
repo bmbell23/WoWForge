@@ -27,12 +27,6 @@
 </section>
 {% endif %}
 
-<form id="finder" class="finder find-row">
-  <input name="full" type="search" placeholder="Find a hero: Flintt Fireforge, or paste an armory link" autocomplete="off" required>
-  <select name="region" title="Region"><option>us</option><option>eu</option></select>
-  <button type="submit">Find</button>
-  <p id="find-status" class="muted small"></p>
-</form>
 
 {% if r %}
 <div class="grid slots">
@@ -142,20 +136,5 @@
 </section>
 {% endif %}
 
-<details class="manual">
-  <summary>Not found? Add by hand</summary>
-  <p class="muted small">Brand-new characters reach the armory after they've logged out once. Add them by hand; they join their class slot automatically, and ↻ on the Heroes page fills them in later.</p>
-  <form id="add-character" class="form">
-    <input name="name" placeholder="First name" required pattern="[^\s\d]{2,12}">
-    <input name="surname" placeholder="Surname" required pattern="[^\s\d]{2,12}">
-    <select name="region"><option>us</option><option>eu</option></select>
-    <select name="character_class" title="Class">
-      <option value="">Class (optional)</option>
-      {% for c in ["Warrior","Paladin","Hunter","Rogue","Priest","Shaman","Mage","Warlock","Druid"] %}<option>{{ c }}</option>{% endfor %}
-    </select>
-    <button type="submit">Just add it</button>
-    <p class="error" id="add-error"></p>
-  </form>
-</details>
 {% endblock %}
-{% block scripts %}<script src="/static/js/dashboard.js"></script><script src="/static/js/roster.js"></script>{% endblock %}
+{% block scripts %}<script src="/static/js/roster.js"></script>{% endblock %}

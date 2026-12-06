@@ -16,10 +16,34 @@
         <a href="/" {% if nav == "roster" %}class="on"{% endif %}>Roster</a>
         <a href="/heroes" {% if nav == "heroes" %}class="on"{% endif %}>Heroes</a>
       </nav>
+      <details class="addmenu">
+        <summary>+ Add hero</summary>
+        <div class="addpanel">
+          <form id="finder" class="finder">
+            <input name="full" type="search" placeholder="Flintt Fireforge, or paste an armory link" autocomplete="off" required>
+            <select name="region" title="Region"><option>us</option><option>eu</option></select>
+            <button type="submit">Find</button>
+            <p id="find-status" class="muted small"></p>
+          </form>
+          <p class="muted small">Not on the armory yet? Add by hand:</p>
+          <form id="add-character" class="form">
+            <input name="name" placeholder="First name" required pattern="[^\s\d]{2,12}">
+            <input name="surname" placeholder="Surname" required pattern="[^\s\d]{2,12}">
+            <select name="region"><option>us</option><option>eu</option></select>
+            <select name="character_class" title="Class">
+              <option value="">Class</option>
+              {% for c in ["Warrior","Paladin","Hunter","Rogue","Priest","Shaman","Mage","Warlock","Druid"] %}<option>{{ c }}</option>{% endfor %}
+            </select>
+            <button type="submit">Add</button>
+            <p class="error" id="add-error"></p>
+          </form>
+        </div>
+      </details>
       <span class="ver">v{{ version }}</span>
     </div>
   </header>
   <main>{% block content %}{% endblock %}</main>
+  <script src="/static/js/dashboard.js"></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

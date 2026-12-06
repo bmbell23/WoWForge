@@ -329,3 +329,18 @@ a.hero-top:hover h2 { text-decoration: underline; text-decoration-color: var(--c
 .cov-row { position: relative; }
 .cov-row:hover, .cov-row:focus-within { z-index: 5; }
 .info:hover, .info:focus { z-index: 40; }
+
+/* "+ Add hero" dropdown in the header */
+.addmenu { position: relative; margin-left: auto; }
+.addmenu summary { list-style: none; cursor: pointer; padding: .3rem .75rem; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--muted); font-size: .85rem; font-weight: 600; }
+.addmenu summary::-webkit-details-marker { display: none; }
+.addmenu summary:hover, .addmenu[open] summary { color: var(--gold-soft); border-color: var(--gold); }
+.addpanel { position: absolute; right: 0; top: calc(100% + 10px); z-index: 50; width: min(460px, 92vw);
+  padding: .9rem; display: grid; gap: .6rem; background: var(--navy-2); border: 1px solid var(--gold);
+  border-radius: 12px; box-shadow: 0 16px 40px rgba(0,0,0,.55); }
+.addpanel .finder { flex: none; width: 100%; }
+.addpanel .finder input { font-size: .9rem; padding: .55rem .8rem; }
+.addpanel .form { margin: 0; }
+.addpanel .form input { flex: 1; min-width: 0; width: 7rem; }
+.addmenu + .ver { margin-left: .75rem; }
