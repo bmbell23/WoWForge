@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from wowforge.config import get_settings
 from wowforge.database import get_db
 from wowforge.models import Character
-from wowforge.routes import characters
+from wowforge.routes import characters, modelviewer
 from wowforge.services import armory
 
 PKG = Path(__file__).parent
@@ -27,6 +27,16 @@ def app_version() -> str:
         return "dev"
 
 
+def _script_json(raw: str | None) -> str | None:
+    """Stored model JSON, safe to embed inside a <script type="application/json"> tag."""
+    if not raw:
+        return None
+    try:
+        return json.dumps(json.loads(raw)).replace("<", "\\u003c").replace("&", "\\u0026")
+    except ValueError:
+        return None
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Scheduled armory sync arrives with #2, gated by ENABLE_SCHEDULERS.
@@ -38,6 +48,7 @@ app = FastAPI(title="WoWForge", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=PKG / "static"), name="static")
 templates = Jinja2Templates(directory=PKG / "templates")
 app.include_router(characters.router, prefix="/api/v1")
+app.include_router(modelviewer.router)
 
 
 @app.get("/health")
@@ -49,7 +60,11 @@ def health():
 def dashboard(request: Request, db: Session = Depends(get_db)):
     roster = characters.list_characters(db)
     return templates.TemplateResponse(
-        request, "dashboard.html", {"characters": roster, "version": app_version()}
+        request, "dashboard.html", {
+            "characters": roster, "version": app_version(),
+            "profs": {c.id: armory.professions(json.loads(c.armory_json)) if c.armory_json else []
+                      for c in roster},
+        }
     )
 
 
@@ -63,6 +78,7 @@ def character_page(character_id: int, request: Request, db: Session = Depends(ge
         "c": c, "p": prof,
         "items": armory.gear(prof), "stat_groups": armory.stat_groups(prof),
         "professions": armory.professions(prof),
+        "model_json": _script_json(c.model_json),
         "specs": prof.get("specs") or [], "pets": prof.get("pets") or [],
         "armory_url": armory.armory_url(c.region, c.name, c.surname),
         "version": app_version(),

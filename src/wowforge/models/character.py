@@ -32,5 +32,6 @@ class Character(Base):
     thumbnail_url: Mapped[str | None] = mapped_column(String(255))
     render_url: Mapped[str | None] = mapped_column(String(255))
     armory_json: Mapped[str | None] = mapped_column(Text)  # full armory profile: gear, stats, professions, talents
+    model_json: Mapped[str | None] = mapped_column(Text)  # 3D viewer payload from armorywowforever.com
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

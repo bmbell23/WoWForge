@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="hero-head">
-  <div>
+<section class="banner">
+  <img class="banner-crest" src="/static/img/crest-256.png" alt="">
+  <div class="banner-text">
+    <p class="eyebrow">Alliance war room</p>
     <h1>The War Room</h1>
     <p class="muted">{{ characters|length }} of 9 heroes on the roster · WoW Forever</p>
   </div>
@@ -28,9 +30,18 @@
       </div>
       <div class="lvl" title="Level"><span>{{ c.level or "—" }}</span><small>level</small></div>
     </a>
+    {% if profs[c.id] %}
+    <ul class="chips">
+      {% for pr in profs[c.id] if pr.primary %}
+      <li class="chip" title="{{ pr.name }} {{ pr.skill }} / {{ pr.max }}">{% if pr.icon %}<img src="{{ pr.icon }}" alt="" loading="lazy">{% endif %}{{ pr.name }} <b>{{ pr.skill }}/{{ pr.max }}</b></li>
+      {% endfor %}
+      {% for pr in profs[c.id] if not pr.primary %}
+      <li class="chip minor" title="{{ pr.name }} {{ pr.skill }} / {{ pr.max }}">{{ pr.name }} <b>{{ pr.skill }}/{{ pr.max }}</b></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
     <footer class="hero-foot">
       <span class="muted small">
-        
         {% if c.last_synced_at %}Synced {{ c.last_synced_at.strftime("%b %-d, %H:%M") }}{% else %}Added by hand{% endif %}
       </span>
       <span class="actions">
