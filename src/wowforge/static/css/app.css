@@ -320,4 +320,5 @@ a.hero-top:hover h2 { text-decoration: underline; text-decoration-color: var(--c
   font: 800 1.35rem/1 var(--font); text-align: center; -moz-appearance: textfield; }
 .lvl-edit input::-webkit-outer-spin-button, .lvl-edit input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .lvl-edit input:focus { outline: none; } .lvl-edit:focus-within { border-color: var(--gold); }
-.lvl-edit { cursor: text; }
+.lvl-edit { cursor: text; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.lvl-edit input { display: block; width: 1.8em; }
