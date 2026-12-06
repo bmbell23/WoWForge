@@ -86,7 +86,7 @@
 <section class="panel card coverage">
   <h2>Profession coverage</h2>
   <div class="cov-table" role="table">
-    <div class="cov-row cov-head" role="row"><span>Profession</span><span>Planned by</span><span>Learned by</span><span>Status</span></div>
+    <div class="cov-row cov-head" role="row"><span>Profession</span><span>Classes</span><span>Learned by</span><span>Status</span></div>
     {% for p in r.coverage %}
     <div class="cov-row{% if p.gaps %} has-gap{% endif %}" role="row">
       <strong class="cov-name">{{ p.name }}</strong>
