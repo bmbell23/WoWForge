@@ -10,6 +10,8 @@ class Settings(BaseSettings):
     port: int = 8019
     database_url: str = "sqlite:///./data/wowforge.db"
     enable_schedulers: bool = False
+    # Disk cache for the proxied 3D viewer files (models, textures).
+    model_cache_dir: str = "./data/modelcache"
 
     # Battle.net API (#2). Brandon creates the client at develop.battle.net and fills .env.
     bnet_client_id: str = ""

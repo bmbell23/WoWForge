@@ -3,14 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1730">
   <title>{% block title %}WoWForge{% endblock %}</title>
   <link rel="stylesheet" href="/static/css/app.css">
   <link rel="icon" type="image/png" href="/static/img/crest-128.png">
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/"><img class="crest" src="/static/img/crest-128.png" alt=""> WoWForge</a>
-    <span class="muted">v{{ version }}</span>
+    <div class="topbar-in">
+      <a class="brand" href="/"><img class="crest" src="/static/img/crest-128.png" alt=""><span>WoW<b>Forge</b></span></a>
+      <span class="ver">v{{ version }}</span>
+    </div>
   </header>
   <main>{% block content %}{% endblock %}</main>
   {% block scripts %}{% endblock %}

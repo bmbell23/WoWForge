@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -8,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from wowforge.database import get_db
 from wowforge.models import Character
-from wowforge.services import armory
+from wowforge.services import armory, modelview
 
 router = APIRouter(tags=["characters"])
 
@@ -86,6 +87,13 @@ def _apply(c: Character, data: dict) -> None:
     c.last_synced_at = datetime.now()
 
 
+def _add_model(data: dict) -> None:
+    """Best effort: a failed model fetch keeps whatever model the sheet already had."""
+    model = modelview.fetch_model(data["region"], data["name"], data["surname"])
+    if model:
+        data["model_json"] = json.dumps(model)
+
+
 @router.get("/characters", response_model=list[CharacterOut])
 def list_characters(db: Session = Depends(get_db)):
     return db.scalars(select(Character).order_by(Character.level.desc().nulls_last(), Character.name)).all()
@@ -116,6 +124,7 @@ def lookup_character(body: LookupIn, db: Session = Depends(get_db)):
     else:
         raise HTTPException(422, "Give a first name and surname, or paste an armory link")
     data = _lookup(region, name, surname)
+    _add_model(data)
     c = db.scalars(select(Character).where(
         Character.region == data["region"],
         func.lower(Character.name) == data["name"].lower(),
@@ -131,7 +140,9 @@ def lookup_character(body: LookupIn, db: Session = Depends(get_db)):
 @router.post("/characters/{character_id}/refresh", response_model=CharacterOut)
 def refresh_character(character_id: int, db: Session = Depends(get_db)):
     c = _get(db, character_id)
-    _apply(c, _lookup(c.region, c.name, c.surname))
+    data = _lookup(c.region, c.name, c.surname)
+    _add_model(data)
+    _apply(c, data)
     db.commit()
     return c
 

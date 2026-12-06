@@ -6,10 +6,11 @@
 <a class="back" href="/">← The War Room</a>
 <div class="sheet cls-{{ cls or 'none' }}">
   <section class="card portrait">
-    <div class="stage"{% if bg %} style="background-image:url('{{ bg }}')"{% endif %}>
+    <div id="model3d" class="stage"{% if bg %} style="background-image:url('{{ bg }}')"{% endif %}>
       {% if c.render_url %}<img class="render" src="{{ c.render_url }}" alt="{{ c.name }}">
       {% elif c.thumbnail_url %}<img class="avatar" src="{{ c.thumbnail_url }}" alt="">{% endif %}
     </div>
+    {% if model_json %}<p class="muted small drag">Drag to turn · scroll to zoom</p>{% endif %}
     <h1>{{ c.name }} <span class="surname">{{ c.surname }}</span></h1>
     <p class="clsline">{{ [c.race, c.spec, c.character_class]|select|join(" ") or "Class unknown" }}</p>
     <p class="sub">{% if c.guild %}&lt;{{ c.guild }}&gt; · {% endif %}{{ c.ruleset or "Ruleset unknown" }} · {{ c.region|upper }}</p>
@@ -80,3 +81,7 @@
   </div>
 </div>
 {% endblock %}
+{% block scripts %}{% if model_json %}
+<script type="application/json" id="model-data">{{ model_json|safe }}</script>
+<script src="/static/js/model3d.js"></script>
+{% endif %}{% endblock %}
