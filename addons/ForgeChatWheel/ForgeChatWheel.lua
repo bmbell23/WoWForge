@@ -625,6 +625,9 @@ hint:SetWidth(DISC)
 setFont(hint, HINT_SIZE, "GameFontDisableSmall")
 -- (the keyboard keys A/B-style still work, they just aren't advertised: Brandon's setup has no A/B)
 ns.HINT = "Right stick: point and let go   |   Click or tap to pick   |   Right-click: back   |   /fcw edit"
+-- WoW only lets an addon /say or /yell straight after a real press, and letting go of a
+-- stick isn't one. So in a line ring the stick aims and the wheel key (or a tap) says it.
+ns.HINT_LINES = "Right stick: aim   |   Wheel key, click or tap: say it   |   Right-click: back"
 hint:SetText(ns.HINT)
 ns.hint = hint
 
@@ -737,9 +740,10 @@ function ns.Render()
     end
     paint(center.bg, DARK, 0)
     -- The hub: no words at the top level, just the selected category's icon; inside a ring, its name.
-    local hubRing = ns.Rings()[ring or sel]
-    setBadge(center.badge, (hubRing and hubRing.icon) or ICON_HUB)
-    center.badge.icon:SetAlpha(ring and 0.3 or 0.9)
+    -- No icon in the hub: Brandon found it ugly at the 1.4 size. Just the ring name inside a ring.
+    center.badge.icon:Hide()
+    center.badge.border:Hide()
+    hint:SetText(ring and ns.HINT_LINES or ns.HINT)
     if not ns.Blizzard(previewBg, TOOLTIP_BG, { 0.05, 0.05, 0.06, 0.8 }) then
         if previewBg.SetVertexColor then previewBg:SetVertexColor(1, 1, 1, 1) end
         paint(previewBg, DARK, 0.55)
@@ -821,6 +825,7 @@ function ns.Stick(stick, x, y, len)
         aimed = true
     elseif aimed and len < LETGO then
         aimed = false
+        if ns.NeedsPress(sel) then return end  -- stays selected; the wheel key or a tap says it
         ns.via = "stick"
         local ok, err = pcall(ns.Pick, sel)
         ns.via = "click"
@@ -874,8 +879,25 @@ end
 
 function ns.Close() wheel:Hide() end
 
+-- Would picking slot i of the open ring /say or /yell (which needs a real press)?
+function ns.NeedsPress(i)
+    if not ring then return false end
+    local item = items()[i]
+    if not item then return false end
+    return NEEDS_PRESS[ns.Channel(not item.random and item or nil)] == true
+end
+
+-- The wheel key: opens the wheel; inside a line ring it says the selected line (a key press
+-- is a hardware event, so /s and /y work); at the top it closes.
 function ns.Toggle()
-    if ns.IsOpen() then ns.Close() else ns.Open() end
+    if not ns.IsOpen() then return ns.Open() end
+    if ring and items()[sel] then
+        ns.via = "key"
+        ns.Pick(sel)
+        ns.via = "click"
+    else
+        ns.Close()
+    end
 end
 
 function ns.Select(i)
@@ -1118,12 +1140,11 @@ events:SetScript("OnEvent", function(_, event, arg1, ...)
         if ClearOverrideBindings then pcall(ClearOverrideBindings, wheel) end
     elseif event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
         local fn = ...  -- (addon, function)
-        if arg1 == ADDON then
-            -- Always say what WoW blocked: it's the one fact needed to fix it (#17).
-            say(string.format("WoW blocked %s (%s, after a %s). Paste this line to Wren.",
-                tostring(fn), event, ns.lastVia or "?"))
-            ns.Fallback(event .. " " .. tostring(fn))
-        end
+        -- Always say what WoW blocked and whose fault it says it was, whichever addon (#17):
+        -- Blizzard's own message ("interface action failed because of an AddOn") names neither.
+        say(string.format("WoW blocked %s from %s (%s, after a %s). Paste this line to Wren.",
+            tostring(arg1), tostring(fn), event, ns.lastVia or "?"))
+        if arg1 == ADDON then ns.Fallback(event .. " " .. tostring(fn)) end
     elseif string.sub(event, 1, 9) == "CHAT_MSG_" then
         ns.Echo(arg1)
     elseif event == "PLAYER_REGEN_ENABLED" then

@@ -42,6 +42,18 @@ function UnitClass(u) return "Localized", myclass end
 """
 
 
+WORLD = r"""
+myname, zone, mysex = "Thorgrimsson", "Eastern Plaguelands Hold", 2   -- 12-letter name, a long zone
+targetrace, targetclass, targetplayer = "Night Elf", "Rogue", true
+function UnitName(u) if u == "player" then return myname end return target end
+function UnitRace(u) if u == "target" then return targetrace, "NightElf" end return "Localized", myrace end
+function UnitClass(u) if u == "target" then return targetclass, "ROGUE" end return "Localized", myclass end
+function UnitSex(u) return mysex end
+function UnitIsPlayer(u) return targetplayer end
+function GetRealZoneText() return zone end
+"""
+
+
 def load(saved_account=None, saved_char=None):
     saved = {}
     if saved_account is not None:
@@ -499,8 +511,10 @@ def test_stick_point_and_let_go_picks():
     stick(g, 0.0, 0.0)          # let go: opens Thanks
     assert ns.center.label.text == "Thanks"
     stick(g, 1.0, 1.0)          # up and right: slot 2 of 8, the first favourite (slot 1 is Random)
-    stick(g, 0.0, 0.0)
-    assert g.opened[len(g.opened)].startswith("/s Thank you") and not ns.wheel.shown  # stick: chat box, Enter sends
+    stick(g, 0.0, 0.0)          # a /s line: the stick only aims it (1.4.1)
+    assert ns.wheel.shown and len(g.opened) == 0
+    fcw(g, "toggle")            # the wheel key says it
+    assert last_sent(g).text.startswith("Thank you") and not ns.wheel.shown
 
 
 def test_letting_go_without_pointing_does_nothing():
@@ -758,10 +772,9 @@ def test_top_ring_slots_carry_the_blizzard_ring_and_their_icon():
     assert badge.icon.texture == "Interface\\Icons\\INV_Letter_15" and badge.icon.shown
     assert badge.border.texture == "Interface\\Minimap\\MiniMap-TrackingBorder" and badge.border.shown
     assert ns.slots[2].badge.icon.texture != badge.icon.texture  # an icon per category
-    assert ns.center.badge.icon.shown and ns.center.badge.border.shown
+    assert not ns.center.badge.icon.shown                         # no hub icon (1.4.1)
     click(ns.slots[1])                                            # inside a ring the slots are text
     assert not ns.slots[1].badge.icon.shown and not ns.slots[1].badge.border.shown
-    assert ns.center.badge.icon.texture == "Interface\\Icons\\INV_Letter_15"  # the hub shows the ring's
 
 
 def test_forge_art_hides_every_blizzard_texture():
@@ -811,9 +824,7 @@ def test_the_hub_has_no_words_at_the_top_and_just_the_ring_name_inside():
     lua, g, ns = load()
     fcw(g)
     assert ns.center.label.text == "" and "Chat wheel" not in ns.center.label.text
-    assert ns.center.badge.icon.shown and ns.center.badge.icon.texture == "Interface\\Icons\\INV_Letter_15"
-    ns.Select(2)                                              # the hub shows the selected category's icon
-    assert ns.center.badge.icon.texture == "Interface\\Icons\\INV_Misc_Bag_10"
+    assert not ns.center.badge.icon.shown                    # no hub icon (1.4.1)
     click(ns.slots[2])
     assert ns.center.label.text == "Farewells"               # no "back"
     src = (ROOT / "ForgeChatWheel" / "ForgeChatWheel.lua").read_text()
@@ -1036,16 +1047,6 @@ def test_missing_text_apis_dont_break_the_wheel():
     assert ns.wheel.shown
 
 
-def test_a_stick_pick_of_a_say_line_goes_to_the_chat_box():
-    """A stick release isn't a key press to WoW, and /s outdoors needs one (blocked popup, #17)."""
-    lua, g, ns = load()
-    fcw(g)
-    ns.Stick("Right", 0.0, 1.0, 1.0); ns.Stick("Right", 0.0, 0.0, 0.0)   # into Greetings
-    ns.Stick("Right", 0.0, 1.0, 1.0); ns.Stick("Right", 0.0, 0.0, 0.0)   # Random
-    assert len(g.sent) == 0 and g.opened[1].startswith("/s ")
-    assert ns.via == "click"
-
-
 def test_a_stick_pick_in_a_party_is_said_straight_away():
     lua, g, ns = load()
     g.group.party = True
@@ -1053,27 +1054,6 @@ def test_a_stick_pick_in_a_party_is_said_straight_away():
     ns.Stick("Right", 0.0, 1.0, 1.0); ns.Stick("Right", 0.0, 0.0, 0.0)
     ns.Stick("Right", 0.0, 1.0, 1.0); ns.Stick("Right", 0.0, 0.0, 0.0)
     assert last_sent(g).chan == "PARTY" and len(g.opened) == 0
-
-
-def test_a_blocked_action_is_always_named():
-    lua, g, ns = load()
-    fcw(g)
-    g.fire("ADDON_ACTION_FORBIDDEN", "ForgeChatWheel", "SendChatMessage()")
-    assert any("WoW blocked SendChatMessage()" in line for line in g.printed.values())
-
-
-# ---------------------------------------------------------------- placeholders, variants, labels, long lines
-
-WORLD = r"""
-myname, zone, mysex = "Thorgrimsson", "Eastern Plaguelands Hold", 2   -- 12-letter name, a long zone
-targetrace, targetclass, targetplayer = "Night Elf", "Rogue", true
-function UnitName(u) if u == "player" then return myname end return target end
-function UnitRace(u) if u == "target" then return targetrace, "NightElf" end return "Localized", myrace end
-function UnitClass(u) if u == "target" then return targetclass, "ROGUE" end return "Localized", myclass end
-function UnitSex(u) return mysex end
-function UnitIsPlayer(u) return targetplayer end
-function GetRealZoneText() return zone end
-"""
 
 
 def world():
@@ -1361,7 +1341,7 @@ def test_built_in_lines_are_in_character_length():
 
 def test_the_toc_version_is_1_4_0_and_help_documents_the_placeholders():
     toc = (ROOT / "ForgeChatWheel" / "ForgeChatWheel.toc").read_text()
-    assert "## Version: 1.4.0" in toc
+    assert "## Version: 1.4.1" in toc
     lua, g, ns = load()
     fcw(g, "help")
     out = "\n".join(str(v) for v in g.printed.values())
@@ -1370,3 +1350,34 @@ def test_the_toc_version_is_1_4_0_and_help_documents_the_placeholders():
     header = (ROOT / "ForgeChatWheel" / "Lines.lua").read_text().split("local _, ns")[0]
     for code in ("%t", "%n", "%r", "%c", "%R", "%C", "%z", "%g", "%h", "variants", "label"):
         assert code in header, code
+
+
+def test_stick_aims_a_say_line_and_the_wheel_key_says_it():
+    """1.4: stick picks of /s lines kept opening the chat box. Now the stick aims, the key says."""
+    lua, g, ns = load()
+    fcw(g)
+    ns.Stick("Right", 0.0, 1.0, 1.0); ns.Stick("Right", 0.0, 0.0, 0.0)   # into the first ring
+    ns.Stick("Right", 0.0, 1.0, 1.0); ns.Stick("Right", 0.0, 0.0, 0.0)   # aim Random, let go
+    assert ns.wheel.shown and len(g.sent) == 0 and len(g.opened) == 0
+    assert "Wheel key" in ns.hint.text
+    fcw(g, "toggle")                                                       # the wheel key
+    assert len(g.sent) >= 1 and last_sent(g).chan == "SAY" and len(g.opened) == 0
+    assert not ns.wheel.shown
+
+
+def test_wheel_key_at_the_top_still_closes():
+    lua, g, ns = load()
+    fcw(g, "toggle"); fcw(g, "toggle")
+    assert not ns.wheel.shown and len(g.sent) == 0
+
+
+def test_any_blocked_addon_is_named():
+    lua, g, ns = load()
+    g.fire("ADDON_ACTION_BLOCKED", "SomeOtherAddon", "CastSpellByName()")
+    assert any("WoW blocked SomeOtherAddon from CastSpellByName()" in l for l in g.printed.values())
+
+
+def test_no_icon_in_the_hub():
+    lua, g, ns = load()
+    fcw(g)
+    assert not ns.center.badge.icon.shown and not ns.center.badge.border.shown
