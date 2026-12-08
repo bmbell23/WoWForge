@@ -2,7 +2,7 @@
 ## Title: |cff3fa0ffForge|rXP
 ## Notes: XP as a percentage, blue normally and purple when rested. Rides on the default XP bar, so it moves with it.
 ## Author: Wren (WoWForge)
-## Version: 1.1.0
+## Version: 1.1.1
 ## SavedVariables: ForgeXPDB
 ## SavedVariablesPerCharacter: ForgeXPCharDB
 
