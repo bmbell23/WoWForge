@@ -1,4 +1,6 @@
 """ForgeMinimap against the shared WoW stub: hidden until toggled, whatever the client does."""
+import xml.etree.ElementTree as ET
+
 import pytest
 
 pytest.importorskip("lupa.lua51")
@@ -80,11 +82,10 @@ def test_per_character_start_keeps_account_untouched():
 
 
 def test_keybind_calls_the_toggle():
-    xml = (ROOT / "ForgeMinimap" / "Bindings.xml").read_text()
-    assert 'name="FORGEMINIMAP_TOGGLE"' in xml and 'header="FORGEMINIMAP"' in xml
+    binding = ET.parse(ROOT / "ForgeMinimap" / "Bindings.xml").getroot().find("Binding")
+    assert binding.get("name") == "FORGEMINIMAP_TOGGLE" and binding.get("header") == "FORGEMINIMAP"
     lua, g, ns = load()
-    body = xml.split(">", 2)[2].split("</Binding>")[0].strip()
-    lua.execute(body)  # what WoW runs on the key press
+    lua.execute(binding.text)  # what WoW runs on the key press
     assert g.MinimapCluster.shown
     assert g.BINDING_NAME_FORGEMINIMAP_TOGGLE and g.BINDING_HEADER_FORGEMINIMAP
 
@@ -120,6 +121,21 @@ def test_frame_command_moves_to_the_hovered_frame_and_releases_the_old_one():
     lua.execute("mouseover = nil")
     fmm(g, "frame")
     assert "hover it" in g.printed[len(g.printed)]
+
+
+def test_switching_profile_releases_a_picked_frame():
+    lua, g, ns = load()
+    lua.execute("mouseover = Minimap")
+    fmm(g, "frame")
+    assert not g.Minimap.shown
+    fmm(g, "reset")  # anchor back to default: Minimap must be handed back
+    assert g.Minimap.shown and not g.MinimapCluster.shown
+
+
+def test_new_client_mouse_api():
+    lua, g, ns = load(extra="function GetMouseFoci() return { Minimap } end")
+    fmm(g, "frame")
+    assert ns.db.profile.anchor == "Minimap"
 
 
 def test_falls_back_to_the_bare_minimap():

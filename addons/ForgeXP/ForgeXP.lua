@@ -84,8 +84,11 @@ local function follow(host, name)
     end
 end
 
+local current  -- the bar we're riding now; handed back when the host changes
 local function layout()
     local host, name = ns.Host()
+    if current and current ~= host then setVisible(current, true) end
+    current = host
     UI.RideOn(frame, host)  -- a child of the bar: its alpha, scale and visibility carry to us
     if host then
         setVisible(host, not db.profile.hideBlizzard)
@@ -99,7 +102,10 @@ end
 
 local function applyLayout()
     if not db then return end
-    UI.OutOfCombat("ForgeXP.layout", layout)  -- attached to a (maybe protected) bar
+    UI.OutOfCombat("ForgeXP.layout", function()  -- attached to a (maybe protected) bar
+        layout()
+        ns.Update()
+    end)
 end
 ns.ApplyLayout = applyLayout
 
@@ -117,8 +123,6 @@ SlashCmdList.FORGEXP = function(input)
     local p = db.profile
     if cmd == "frame" then
         if string.lower(arg) == "auto" then
-            local old = ns.Host()
-            if old then setVisible(old, true) end
             p.anchor = nil; say("back on the default XP bar")
         else
             local f, name = UI.PickHovered(frame)
@@ -126,8 +130,6 @@ SlashCmdList.FORGEXP = function(input)
                 say("hover the XP bar (a named frame) and type /fxp frame again")
                 return
             end
-            local old = ns.Host()
-            if old and old ~= f then setVisible(old, true) end
             p.anchor = name; say("riding on " .. name)
         end
     elseif cmd == "scale" and tonumber(arg) then

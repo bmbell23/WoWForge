@@ -30,9 +30,18 @@ function ns.IsShown() return shown end
 
 local function wantHidden() return not shown end
 
+-- Hand a frame back to Blizzard when we move to another one (/fmm frame, reset, char...).
+local function release(host)
+    UI.KeepHidden(host, function() return false end)
+    UI.ForFrame(host, function() host:Show() end)
+end
+
+local current
 function ns.Apply()
     if not db then return end
     local host = ns.Host()
+    if current and current ~= host then release(current) end
+    current = host
     if not host then return end
     UI.KeepHidden(host, wantHidden)
     UI.ForFrame(host, function()
@@ -44,12 +53,6 @@ function ns.Toggle(on)
     if on == nil then on = not shown end
     shown = on and true or false
     ns.Apply()
-end
-
--- Hand a frame back to Blizzard (after /fmm frame picks another one).
-local function release(host)
-    UI.KeepHidden(host, function() return false end)
-    UI.ForFrame(host, function() host:Show() end)
 end
 
 local function say(msg) print("|cff3fa0ffForgeMinimap|r " .. msg) end
@@ -73,7 +76,6 @@ SlashCmdList.FORGEMINIMAP = function(input)
         p.startHidden = arg == "hidden"
         say("each session now starts with the minimap " .. arg)
     elseif cmd == "frame" then
-        local old = ns.Host()
         if arg == "auto" then
             p.anchor = nil
         else
@@ -84,8 +86,7 @@ SlashCmdList.FORGEMINIMAP = function(input)
             end
             p.anchor = name
         end
-        local new, name = ns.Host()
-        if old and old ~= new then release(old) end
+        local _, name = ns.Host()
         say("hiding " .. (name or "nothing (no minimap found)"))
     elseif cmd == "char" then
         db:UseCharacter(true); say("this character now has its own settings")

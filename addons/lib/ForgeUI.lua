@@ -56,7 +56,10 @@ function UI.OutOfCombat(key, fn)
         watcher:SetScript("OnEvent", function()
             local q, o = queue, order
             queue, order = {}, {}
-            for _, k in ipairs(o) do q[k]() end
+            for _, k in ipairs(o) do
+                local ok, err = pcall(q[k])  -- one broken job mustn't drop the rest
+                if not ok and geterrorhandler then geterrorhandler()(err) end
+            end
         end)
     end
     return false

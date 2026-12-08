@@ -20,10 +20,14 @@ foreach ($a in (Invoke-RestMethod "$base/addons/index.json")) {
         $m = Select-String -Path $toc -Pattern '^## Version:\s*(\S+)' | Select-Object -First 1
         if ($m) { $was = $m.Matches[0].Groups[1].Value }
     }
+    $hadBindings = Test-Path (Join-Path $dest 'Bindings.xml')
     if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
     Expand-Archive -Path $zip -DestinationPath $addons -Force
     if (-not $was) {
         Write-Host ("  {0} {1}  NEW: restart WoW to load it" -f $a.name, $a.version) -ForegroundColor Green
+        $restart = $true
+    } elseif ((Test-Path (Join-Path $dest 'Bindings.xml')) -and -not $hadBindings) {
+        Write-Host ("  {0} {1} -> {2}  new keybinds: restart WoW" -f $a.name, $was, $a.version) -ForegroundColor Green
         $restart = $true
     } elseif ($was -eq $a.version) {
         Write-Host ("  {0} {1}  unchanged" -f $a.name, $a.version) -ForegroundColor DarkGray
@@ -34,5 +38,5 @@ foreach ($a in (Invoke-RestMethod "$base/addons/index.json")) {
 Write-Host ''
 Write-Host "Server: $base  (versions above are what it serves right now; a just-merged change"
 Write-Host 'shows "unchanged" until its deploy finishes: check the /addons page, then run this again)'
-if ($restart) { Write-Host 'Done. Restart WoW: there is a new addon.' -ForegroundColor Yellow }
+if ($restart) { Write-Host 'Done. Restart WoW: there is a new addon or new keybinds.' -ForegroundColor Yellow }
 else { Write-Host 'Done. In game: /reload' }

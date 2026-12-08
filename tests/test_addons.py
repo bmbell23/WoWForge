@@ -116,6 +116,39 @@ def test_waits_out_combat_before_re_anchoring():
     assert ns.frame.point[2].name == "MyBar"
 
 
+def test_after_combat_the_text_is_refreshed_too():
+    lua, g, ns = load()
+    g.incombat = True
+    g.state.xp = 500
+    ns.ApplyLayout()  # e.g. the bar moved mid-fight: queued
+    assert ns.text.text != "50.00%"
+    g.incombat = False
+    g.fire("PLAYER_REGEN_ENABLED")
+    assert ns.text.text == "50.00%"
+
+
+def test_one_failing_combat_job_doesnt_drop_the_rest():
+    lua, g, ns = load()
+    ui = ns.ForgeUI
+    g.incombat = True
+    lua.execute("function boom() error('boom') end; function ok() done = true end; function geterrorhandler() return function() end end")
+    ui.OutOfCombat("a", g.boom)
+    ui.OutOfCombat("b", g.ok)
+    ui.OutOfCombat("b", g.ok)  # same key: runs once
+    g.incombat = False
+    g.fire("PLAYER_REGEN_ENABLED")
+    assert g.done is True
+
+
+def test_switching_profile_hands_the_old_bar_back():
+    lua, g, ns = load()
+    lua.execute('MyBar = newframe("MyBar"); MyBar.regions = { newframe() }; mouseover = MyBar')
+    g.SlashCmdList.FORGEXP("frame")
+    assert g.MyBar.regions[1].alpha == 0
+    g.SlashCmdList.FORGEXP("reset")
+    assert g.MyBar.regions[1].alpha == 1 and ns.frame.parent.name == "MainMenuExpBar"
+
+
 def test_follows_the_bar_when_it_hides():
     lua, g, ns = load()
     g.MainMenuExpBar.Hide(g.MainMenuExpBar)
