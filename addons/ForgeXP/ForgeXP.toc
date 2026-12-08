@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: |cff3fa0ffForge|rXP
+## Notes: XP as a percentage, blue normally and purple when rested. Hides the default XP bar.
+## Author: Wren (WoWForge)
+## Version: 1.0.0
+## SavedVariables: ForgeXPDB
+## SavedVariablesPerCharacter: ForgeXPCharDB
+
+Libs\ForgeDB.lua
+ForgeXP.lua
