@@ -1,12 +1,16 @@
 -- ForgeXP: XP as a percentage. Blue normally, purple while rested XP is banked.
--- Hides Blizzard's XP bar (toggle with /fxp blizz). Settings are account-wide
--- unless this character opts in with /fxp char.
+-- It *is* the XP bar: the text sits on the client's own XP bar, which stays a real
+-- (invisible) frame, so moving that bar in the layout/edit mode moves ForgeXP too.
+-- Settings are account-wide unless this character opts in with /fxp char.
 local ADDON, ns = ...
 
+-- The client's XP bar, newest UI first. /fxp frame (while hovering) overrides it.
+local HOSTS = { "MainStatusTrackingBarContainer", "StatusTrackingBarManager", "MainMenuExpBar" }
+local EXTRAS = { "ExhaustionTick" }  -- bits drawn on top of the bar that also go invisible
+
 local DEFAULTS = {
-    point = "BOTTOM", x = 0, y = 52,
+    anchor = nil,  -- frame name picked with /fxp frame; nil = first of HOSTS
     scale = 1.0,
-    locked = true,
     hideBlizzard = true,
     decimals = 2,
     normal = { r = 0.25, g = 0.63, b = 1.00 },  -- XP blue
@@ -16,11 +20,10 @@ local DEFAULTS = {
 local db
 local frame = CreateFrame("Frame", "ForgeXPFrame", UIParent)
 frame:SetSize(120, 22)
-frame:SetClampedToScreen(true)
+frame:SetFrameStrata("HIGH")
 local text = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 text:SetPoint("CENTER")
 ns.frame, ns.text = frame, text
-
 local function maxLevel()
     return (GetMaxPlayerLevel and GetMaxPlayerLevel()) or MAX_PLAYER_LEVEL or 60
 end
@@ -36,8 +39,9 @@ end
 
 function ns.Update()
     if not db then return end
-    if UnitLevel("player") >= maxLevel() then
-        frame:Hide()
+    local host = ns.Host()
+    if UnitLevel("player") >= maxLevel() or (host and not host:IsShown()) then
+        frame:Hide()  -- no XP to show, or the client hid its XP bar
         return
     end
     local label, c = ns.Format(UnitXP("player"), UnitXPMax("player"), GetXPExhaustion(),
@@ -48,51 +52,79 @@ function ns.Update()
     frame:Show()
 end
 
--- Blizzard's bar: MainMenuExpBar on the 1.x client. Guarded, since frame names can
--- differ between clients; a missing frame is simply skipped.
-local hooked = {}
-local function applyBlizzard()
-    for _, name in ipairs({ "MainMenuExpBar", "ExhaustionTick" }) do
-        local bar = _G[name]
-        if bar then
-            if db.profile.hideBlizzard then
-                bar:Hide()
-                if not hooked[name] then
-                    hooked[name] = true
-                    bar:HookScript("OnShow", function(self)
-                        if db.profile.hideBlizzard then self:Hide() end
-                    end)
-                end
-            elseif name == "MainMenuExpBar" and UnitLevel("player") < maxLevel() then
-                bar:Show()
-            end
-        end
+-- The host bar: the user's pick, else the first default that exists.
+function ns.Host()
+    local name = db and db.profile.anchor
+    if name and _G[name] then return _G[name], name end
+    for _, n in ipairs(HOSTS) do
+        if _G[n] then return _G[n], n end
     end
 end
 
+-- Invisible, not hidden: a hidden bar can't be moved, and it keeps its hover tooltip.
+-- An Edit Mode system keeps its selection highlight, so it can still be grabbed.
+local function setVisible(host, on)
+    local a = on and 1 or 0
+    local selection = rawget(host, "Selection")
+    if selection then
+        for _, child in ipairs({ host:GetChildren() }) do
+            if child ~= selection then child:SetAlpha(a) end
+        end
+        for _, region in ipairs({ host:GetRegions() }) do region:SetAlpha(a) end
+    else
+        host:SetAlpha(a)
+    end
+    for _, n in ipairs(EXTRAS) do
+        if _G[n] then _G[n]:SetAlpha(a) end
+    end
+end
+
+local hooked = {}
+local function follow(host, name)
+    if hooked[name] then return end
+    hooked[name] = true
+    -- Re-run on anything that moves, resizes or shows the bar (edit mode, other movers).
+    host:HookScript("OnShow", function() ns.ApplyLayout(); ns.Update() end)
+    host:HookScript("OnHide", function() ns.Update() end)
+    host:HookScript("OnSizeChanged", function() ns.ApplyLayout() end)
+    if hooksecurefunc then
+        hooksecurefunc(host, "SetPoint", function() ns.ApplyLayout() end)
+    end
+end
+
+local pending = false
 local function applyLayout()
-    local p = db.profile
+    if not db then return end
+    -- Anchored to a (possibly protected) bar: don't re-anchor mid-fight, do it after.
+    if InCombatLockdown and InCombatLockdown() then pending = true return end
+    pending = false
+    local host, name = ns.Host()
     frame:ClearAllPoints()
-    frame:SetPoint(p.point, UIParent, p.point, p.x, p.y)
-    frame:SetScale(p.scale)
-    frame:EnableMouse(not p.locked)
-    frame:SetMovable(not p.locked)
+    if host then
+        frame:SetPoint("CENTER", host, "CENTER", 0, 0)
+        setVisible(host, not db.profile.hideBlizzard)
+        follow(host, name)
+    else
+        frame:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 52)  -- no bar found: sensible spot
+    end
+    frame:SetScale(db.profile.scale)
+    frame:EnableMouse(false)  -- clicks and hover fall through to the real bar
 end
 ns.ApplyLayout = applyLayout
 
-frame:RegisterForDrag("LeftButton")
-frame:SetScript("OnDragStart", function(self) if not db.profile.locked then self:StartMoving() end end)
-frame:SetScript("OnDragStop", function(self)
-    self:StopMovingOrSizing()
-    local point, _, _, x, y = self:GetPoint()
-    db.profile.point, db.profile.x, db.profile.y = point, math.floor(x + 0.5), math.floor(y + 0.5)
-end)
+-- The frame under the mouse, on old and new clients.
+local function mouseFrame()
+    if GetMouseFoci then
+        local foci = GetMouseFoci()
+        return foci and foci[1]
+    end
+    return GetMouseFocus and GetMouseFocus()
+end
 
 local function say(msg) print("|cff3fa0ffForgeXP|r " .. msg) end
 
 local function applyAll()
     applyLayout()
-    applyBlizzard()
     ns.Update()
 end
 
@@ -101,17 +133,31 @@ SlashCmdList.FORGEXP = function(input)
     local cmd, arg = string.match(input or "", "^%s*(%S*)%s*(.-)%s*$")
     cmd = string.lower(cmd or "")
     local p = db.profile
-    if cmd == "unlock" then
-        p.locked = false; say("unlocked: drag the text, then /fxp lock")
-    elseif cmd == "lock" then
-        p.locked = true; say("locked")
+    if cmd == "frame" then
+        if string.lower(arg) == "auto" then
+            local old = ns.Host()
+            if old then setVisible(old, true) end
+            p.anchor = nil; say("back on the default XP bar")
+        else
+            local f = mouseFrame()
+            local name = f and f ~= WorldFrame and f.GetName and f:GetName()
+            if not name or name == "" then
+                say("hover the XP bar (a named frame) and type /fxp frame again")
+                return
+            end
+            if f ~= frame then
+                local old = ns.Host()
+                if old and old ~= f then setVisible(old, true) end
+                p.anchor = name; say("riding on " .. name)
+            end
+        end
     elseif cmd == "scale" and tonumber(arg) then
         p.scale = math.max(0.5, math.min(3, tonumber(arg))); say("scale " .. p.scale)
     elseif cmd == "decimals" and tonumber(arg) then
         p.decimals = math.max(0, math.min(3, math.floor(tonumber(arg)))); say("decimals " .. p.decimals)
     elseif cmd == "blizz" then
         p.hideBlizzard = not p.hideBlizzard
-        say(p.hideBlizzard and "default XP bar hidden" or "default XP bar shown")
+        say(p.hideBlizzard and "default XP bar invisible" or "default XP bar shown")
     elseif cmd == "char" then
         db:UseCharacter(true); say("this character now has its own settings")
     elseif cmd == "account" then
@@ -119,10 +165,12 @@ SlashCmdList.FORGEXP = function(input)
     elseif cmd == "reset" then
         db:Reset(); say("settings reset")
     else
-        say("commands: unlock, lock, scale <0.5-3>, decimals <0-3>, blizz, char, account, reset")
-        say(string.format("now: %s settings, scale %s, default bar %s",
-            db:IsCharacter() and "character" or "account", p.scale,
-            p.hideBlizzard and "hidden" or "shown"))
+        local _, hostName = ns.Host()
+        say("move it by moving the XP bar. Commands: frame (while hovering the XP bar), frame auto, "
+            .. "scale <0.5-3>, decimals <0-3>, blizz, char, account, reset")
+        say(string.format("now: on %s, %s settings, scale %s, default bar %s",
+            hostName or "nothing (no XP bar found)", db:IsCharacter() and "character" or "account",
+            p.scale, p.hideBlizzard and "invisible" or "shown"))
         return
     end
     applyAll()
@@ -134,6 +182,7 @@ frame:RegisterEvent("PLAYER_XP_UPDATE")
 frame:RegisterEvent("PLAYER_LEVEL_UP")
 frame:RegisterEvent("UPDATE_EXHAUSTION")
 frame:RegisterEvent("PLAYER_UPDATE_RESTING")
+frame:RegisterEvent("PLAYER_REGEN_ENABLED")
 frame:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" then
         if arg1 == ADDON then
@@ -141,6 +190,8 @@ frame:SetScript("OnEvent", function(_, event, arg1)
             ns.db = db
             applyLayout()
         end
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        if db and pending then applyAll() end
     elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_LEVEL_UP" then
         if db then applyAll() end
     else
