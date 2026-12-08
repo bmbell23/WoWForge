@@ -47,7 +47,8 @@ function Frame:CreateTexture() return newframe() end
 function Frame:SetColorTexture(r, g, b, a) self.color = { r, g, b, a } end
 function Frame:SetScale(s) self.scale = s end
 function Frame:SetRotation(r) self.rotation = r end
-function Frame:SetTexture(t) self.texture = t end
+badtextures = {}   -- paths the client "can't load": SetTexture says false, as modern clients do
+function Frame:SetTexture(t) self.texture = t; if badtextures[t] then return false end end
 function Frame:GetCenter() return 400, 300 end
 function Frame:SetAlpha(a) self.alpha = a end
 function Frame:ClearAllPoints() self.point = nil end

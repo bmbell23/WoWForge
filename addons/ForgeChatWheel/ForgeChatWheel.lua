@@ -11,6 +11,10 @@
 -- In combat WoW blocks key overrides, so the wheel is mouse / touch only until combat ends.
 --
 -- The built-in lines live in Lines.lua; /fcw add|del|name edits a saved copy in game.
+-- A line can be for one race or class only (race = {...}, class = {...}): the wheel shows the
+-- lines that fit this character, theirs first, up to 8 (ns.LinesFor).
+-- Looks: our own art (Art\*.tga) is the base; with art = "blizzard" the game's own border,
+-- icons and backgrounds go on top, each one optional (/fcw art forge turns them all off).
 -- Settings are account-wide unless this character opts in with /fcw char.
 local ADDON, ns = ...
 local UI = ns.ForgeUI
@@ -20,6 +24,7 @@ local DEFAULTS = {
     send = "auto",     -- "auto": say it, and if WoW drops it put it in the chat box instead;
                        -- "chat": always put it in the chat box for you to send
     scale = 1,
+    art = "blizzard",  -- "blizzard": the game's own textures on top of ours; "forge": ours only
     channel = "auto",  -- "auto", or one chat type for every line that doesn't set its own
     rings = false,     -- false = Lines.lua; a table once edited in game. Never put the lines
                        -- themselves here: ForgeDB merges defaults into saved tables, so a
@@ -28,14 +33,26 @@ local DEFAULTS = {
 
 BINDING_NAME_FORGECHATWHEEL_TOGGLE = "ForgeChatWheel: open / close the chat wheel"
 
--- Alliance blue and gold: constants, not settings (README rule 6).
-local BLUE = { 0.00, 0.44, 0.87 }
+-- WoW UI tones, constants not settings (README rule 6): Blizzard's gold, charcoal, warm bronze.
 local GOLD = { 1.00, 0.82, 0.00 }
-local DARK = { 0.05, 0.07, 0.12 }
+local DARK = { 0.05, 0.05, 0.06 }
+local LIT = { 0.55, 0.38, 0.06 }   -- the selected slot when the wedge can't swing to it
 local MAX, RADIUS, SLOT_W, SLOT_H = 8, 150, 124, 46
+local MAX_LINES = 14                              -- lines kept per ring; the wheel shows MAX of them
 local DISC = 2 * RADIUS + 140                    -- the wheel art's size on screen
 local ART = "Interface\\AddOns\\ForgeChatWheel\\Art\\"  -- made by scripts/make_wheel_art.py
 ns.MAX = MAX
+ns.MAX_LINES = MAX_LINES
+
+-- The game's own textures, by path. None of them can be checked offline for this client, so
+-- each is optional: SetTexture says false (modern clients) or errors -> we hide it and our
+-- own art shows alone. /fcw art forge hides them all. (A path a classic client lacks shows
+-- as a green square, and that's what /fcw art forge is for.)
+local BORDER = "Interface\\Minimap\\MiniMap-TrackingBorder"          -- the round gold ring
+local MASK = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"       -- circle mask (where SetMask exists)
+local TOOLTIP_BG = "Interface\\Tooltips\\UI-Tooltip-Background"
+local ICON_NONE = "Interface\\Icons\\INV_Misc_QuestionMark"
+local ICON_HUB = "Interface\\Icons\\INV_Misc_GroupNeedMore"
 
 -- Keys while the wheel is open. Unknown names (e.g. PAD* on a client without gamepad
 -- support) are skipped.
@@ -60,11 +77,74 @@ local ring, sel = nil, 1  -- nil = the top ring (categories); else the category'
 local events = CreateFrame("Frame")
 ns.events = events
 
-local function say(msg) print("|cff3fa0ffForgeChatWheel|r " .. msg) end
+local function say(msg) print("|cffffd100ForgeChatWheel|r " .. msg) end
+
+-- Put a Blizzard texture on `tex` (optionally tinted), or hide it. Returns whether it shows.
+function ns.Blizzard(tex, path, tint)
+    if not (db and db.profile.art == "blizzard") then tex:Hide(); return false end
+    local ok, res = pcall(tex.SetTexture, tex, path)
+    if not ok or res == false then tex:Hide(); return false end
+    if tex.SetVertexColor then
+        if tint then tex:SetVertexColor(tint[1], tint[2], tint[3], tint[4]) else tex:SetVertexColor(1, 1, 1, 1) end
+    end
+    tex:Show()
+    return true
+end
 
 local function copy(t)
     local out = {}
     for k, v in pairs(t) do out[k] = type(v) == "table" and copy(v) or v end
+    return out
+end
+
+-- ---------------------------------------------------------------- which lines fit this character
+
+-- This character's race and class tokens (UnitRace / UnitClass, 2nd result).
+function ns.Me()
+    local race, class
+    if UnitRace then race = select(2, UnitRace("player")) end
+    if UnitClass then class = select(2, UnitClass("player")) end
+    return race, class
+end
+
+local function wanted(list)  -- a non-empty table of tokens, else nil (= no filter)
+    return type(list) == "table" and #list > 0 and list or nil
+end
+
+local function listed(list, token)
+    if not token then return false end
+    token = string.lower(token)
+    for _, v in ipairs(list) do
+        if string.lower(tostring(v)) == token then return true end
+    end
+    return false
+end
+
+-- false: not for this character; "mine": a race/class line that fits; "all": for everyone.
+function ns.Fits(line)
+    local races, classes = wanted(line.race), wanted(line.class)
+    if not (races or classes) then return "all" end
+    local race, class = ns.Me()
+    if races and not listed(races, race) then return false end
+    if classes and not listed(classes, class) then return false end
+    return "mine"
+end
+
+-- What the wheel shows for a ring (a ring table or its index): the lines that fit, race/class
+-- ones first, then the rest, at most MAX. The editor ignores this and shows every line.
+function ns.LinesFor(r)
+    if type(r) == "number" then r = ns.Rings()[r] end
+    local mine, rest = {}, {}
+    for _, line in ipairs(r and r.lines or {}) do
+        local fit = ns.Fits(line)
+        if fit == "mine" then mine[#mine + 1] = line elseif fit then rest[#rest + 1] = line end
+    end
+    local out = {}
+    for _, group in ipairs({ mine, rest }) do
+        for _, line in ipairs(group) do
+            if #out < MAX then out[#out + 1] = line end
+        end
+    end
     return out
 end
 
@@ -221,8 +301,35 @@ local function newSlot(parent, w, h)
     return b
 end
 
--- The art: a navy disc with a gold rim, a highlight wedge that swings to the selected slot
--- (Texture:SetRotation; without it the slot itself lights up), and a hub in the middle.
+-- The art: a charcoal disc with a bronze and gold rim (ours, the base), a highlight wedge that
+-- swings to the selected slot (Texture:SetRotation; without it the slot itself lights up), and a
+-- hub in the middle. Blizzard's ring and icons sit on top of those (see ns.Blizzard).
+
+-- A round badge: an icon inside Blizzard's minimap-button ring. The ring texture is a 64px square
+-- with the ring in its top left (the classic minimap button: 53px border, icon at 7,-5 of a
+-- 31px button), so it's scaled from the ring's size D and hung from the icon's centre.
+local function newBadge(parent, D, alpha)
+    local s = D / 32
+    local b = { s = s }
+    b.icon = parent:CreateTexture(nil, "ARTWORK")
+    b.icon:SetSize(18 * s, 18 * s)
+    b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    b.icon:SetAlpha(alpha or 1)
+    b.border = parent:CreateTexture(nil, "OVERLAY")
+    b.border:SetSize(53 * s, 53 * s)
+    b.border:SetPoint("TOPLEFT", b.icon, "CENTER", -17 * s, 15 * s)
+    b.icon:Hide()
+    b.border:Hide()
+    return b
+end
+
+-- Show `path` in the badge; false (and hidden) if Blizzard art is off or the path won't load.
+local function setBadge(b, path)
+    local on = ns.Blizzard(b.icon, path)
+    if on and b.icon.SetMask then pcall(b.icon.SetMask, b.icon, MASK) end
+    if on then ns.Blizzard(b.border, BORDER) else b.border:Hide() end
+    return on
+end
 local disc = wheel:CreateTexture(nil, "BACKGROUND")
 disc:SetTexture(ART .. "disc")
 disc:SetSize(DISC, DISC)
@@ -235,25 +342,32 @@ ns.wedge = wedge
 
 local center = newSlot(wheel, 116, 116)
 center:SetPoint("CENTER", disc, "CENTER", 0, 0)
-center.hub = center:CreateTexture(nil, "ARTWORK")
+center.hub = center:CreateTexture(nil, "BORDER")
 center.hub:SetTexture(ART .. "hub")
 center.hub:SetAllPoints(center)
+center.badge = newBadge(center, 104, 0.3)       -- a faint portrait of the ring behind the words
+center.badge.icon:SetPoint("CENTER", center, "CENTER", 0, 0)
 ns.center = center
 
 -- Under the disc: the whole selected line (the slots only have room for the start of it),
 -- and how to drive the wheel.
+local previewBg = wheel:CreateTexture(nil, "BACKGROUND")
 local preview = wheel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-preview:SetPoint("TOP", disc, "BOTTOM", 0, -2)
+preview:SetPoint("TOP", disc, "BOTTOM", 0, -6)
 preview:SetWidth(DISC + 80)
+previewBg:SetPoint("TOPLEFT", preview, "TOPLEFT", -8, 4)
+previewBg:SetPoint("BOTTOMRIGHT", preview, "BOTTOMRIGHT", 8, -4)
 ns.preview = preview
 local hint = wheel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-hint:SetPoint("TOP", preview, "BOTTOM", 0, -4)
+hint:SetPoint("TOP", preview, "BOTTOM", 0, -8)
 hint:SetText("Stick: point and let go  |  A pick  |  B back  |  /fcw edit")
 
 local slots = {}
 ns.slots = slots
 for i = 1, MAX do
     local b = newSlot(wheel, SLOT_W, SLOT_H)
+    b.badge = newBadge(b, 34)
+    b.badge.icon:SetPoint("CENTER", b, "LEFT", 22, 0)
     b:SetScript("OnClick", function(_, button)
         if button == "RightButton" then ns.Back() else ns.Pick(i) end
     end)
@@ -276,7 +390,7 @@ ns.keys = keys
 
 local function items()
     local rings = ns.Rings()
-    if ring then return rings[ring] and rings[ring].lines or {} end
+    if ring then return rings[ring] and ns.LinesFor(rings[ring]) or {} end
     return rings
 end
 
@@ -300,13 +414,20 @@ function ns.Render()
             b:ClearAllPoints()
             b:SetPoint("CENTER", disc, "CENTER", RADIUS * math.cos(angle), RADIUS * math.sin(angle))
             b.label:SetText(label(list[i]))
+            -- Top ring: the category's icon in its Blizzard ring, left of the name.
+            local iconOn = false
+            if ring then b.badge.icon:Hide(); b.badge.border:Hide()
+            else iconOn = setBadge(b.badge, list[i].icon or ICON_NONE) end
+            b.label:ClearAllPoints()
+            b.label:SetPoint("CENTER", b, "CENTER", iconOn and 20 or 0, 0)
+            b.label:SetSize(iconOn and SLOT_W - 50 or SLOT_W - 6, SLOT_H)
             local on = i == sel
             if on and canSpin then
                 wedge:SetTexture(ART .. "wedge" .. n)
                 wedge:SetRotation(angle - math.pi / 2)
             end
             -- With the spinning wedge the slots stay clear; without it they light up.
-            paint(b.bg, on and BLUE or DARK, canSpin and 0 or (on and 0.95 or 0.6))
+            paint(b.bg, on and LIT or DARK, canSpin and 0 or (on and 0.95 or 0.6))
             b.label:SetTextColor(on and GOLD[1] or 1, on and GOLD[2] or 1, on and GOLD[3] or 1)
             b:Show()
         else
@@ -314,6 +435,12 @@ function ns.Render()
         end
     end
     paint(center.bg, DARK, 0)
+    setBadge(center.badge, (ring and ns.Rings()[ring].icon) or ICON_HUB)
+    if not ns.Blizzard(previewBg, TOOLTIP_BG, { 0.05, 0.05, 0.06, 0.8 }) then
+        if previewBg.SetVertexColor then previewBg:SetVertexColor(1, 1, 1, 1) end
+        paint(previewBg, DARK, 0.55)
+        previewBg:Show()
+    end
     wedge:SetShown(canSpin and n > 0)
     center.label:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
     local item = list[sel]
@@ -326,7 +453,7 @@ function ns.Render()
     elseif item.talk then
         preview:SetText("Opens the chat box on " .. (SLASH[ns.Channel()] or "/s "))
     else
-        local k = item.lines and #item.lines or 0
+        local k = item.lines and #ns.LinesFor(item) or 0
         preview:SetText(string.format("%s: %d line%s", item.name or "?", k, k == 1 and "" or "s"))
     end
     center.label:SetText(ring and (ns.Rings()[ring].name .. "\n|cffaaaaaaback|r") or "Chat wheel\n|cffaaaaaaclose|r")
@@ -441,7 +568,7 @@ function ns.Pick(i)
     elseif item.talk then
         ns.Close()
         ns.Talk()
-    elseif item.lines and #item.lines > 0 then
+    elseif item.lines and #ns.LinesFor(item) > 0 then
         ring, sel = i, 1
         ns.Render()
     else
@@ -507,6 +634,8 @@ local function list()
             for j, line in ipairs(r.lines or {}) do
                 local extra = (line.chan and (" [" .. string.lower(line.chan) .. "]") or "")
                     .. (line.emote and (" /" .. string.lower(line.emote)) or "")
+                    .. (wanted(line.race) and (" [" .. table.concat(line.race, "/") .. "]") or "")
+                    .. (wanted(line.class) and (" [" .. table.concat(line.class, "/") .. "]") or "")
                 print(string.format("   %d.%d %s%s", i, j, line.text or "", extra))
             end
         end
@@ -516,7 +645,7 @@ end
 local HELP = "/fcw opens the wheel; /fcw edit edits the lines. Also: list, add <ring> <text> (end with /wave for an emote, "
     .. "start with ! to yell), del <ring> <line>, name <ring> <name>, newring <name>, delring <ring>, "
     .. "defaults, channel auto|say|yell|party|raid|instance_chat|battleground|guild, "
-    .. "at cursor|center, send auto|chat, scale <0.5-2>, char, account, reset, debug"
+    .. "at cursor|center, send auto|chat, art blizzard|forge, scale <0.5-2>, char, account, reset, debug"
 
 SLASH_FORGECHATWHEEL1 = "/fcw"
 SlashCmdList.FORGECHATWHEEL = function(input)
@@ -543,7 +672,7 @@ SlashCmdList.FORGECHATWHEEL = function(input)
         end
         local r = editable()[idx]
         r.lines = r.lines or {}
-        if #r.lines >= MAX then say(r.name .. " is full (" .. MAX .. " lines)"); return end
+        if #r.lines >= MAX_LINES then say(r.name .. " is full (" .. MAX_LINES .. " lines)"); return end
         table.insert(r.lines, line)
         say(string.format("added %d.%d to %s", idx, #r.lines, r.name))
     elseif cmd == "del" then
@@ -589,6 +718,10 @@ SlashCmdList.FORGECHATWHEEL = function(input)
         p.send = arg
         say(arg == "chat" and "lines go into the chat box; press Enter (or A) to send"
             or "lines are said straight away (into the chat box if WoW drops them)")
+    elseif cmd == "art" and (arg == "blizzard" or arg == "forge") then
+        p.art = arg
+        say(arg == "blizzard" and "the game's own borders, icons and backgrounds on top of ours"
+            or "only the addon's own art (if something showed as a green square, that's it gone)")
     elseif cmd == "debug" then
         debugOn = not debugOn
         say(debugOn and "debug on: I'll report each send and stick (paste it to Wren)" or "debug off")
@@ -609,8 +742,8 @@ SlashCmdList.FORGECHATWHEEL = function(input)
         db:Reset(); say("settings reset (and the built-in lines are back)")
     else
         say(HELP)
-        say(string.format("now: channel %s (right now: %s), opens at the %s, %s lines, %s settings",
-            p.channel, ns.Channel(), p.at, type(p.rings) == "table" and "your own" or "built-in",
+        say(string.format("now: channel %s (right now: %s), opens at the %s, %s art, %s lines, %s settings",
+            p.channel, ns.Channel(), p.at, p.art, type(p.rings) == "table" and "your own" or "built-in",
             db:IsCharacter() and "character" or "account"))
     end
     if cmd == "delring" or cmd == "defaults" or cmd == "char" or cmd == "account" or cmd == "reset" then

@@ -3,7 +3,7 @@
 
     python3 scripts/make_wheel_art.py   # writes addons/ForgeChatWheel/Art/*.tga
 
-disc.tga        the wheel: navy glass with a gold rim
+disc.tga        the wheel: near-black charcoal glass with a bronze and gold rim (WoW UI tones)
 hub.tga         the centre button
 wedge<n>.tga    the highlight for one slot of an n-slot wheel, pointing up (the addon rotates it)
 """
@@ -12,8 +12,9 @@ import struct
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parents[1] / "addons" / "ForgeChatWheel" / "Art"
-NAVY, NAVY_EDGE = (10, 16, 32), (22, 34, 66)
-GOLD, BLUE = (255, 209, 0), (0, 112, 222)
+# Neutral WoW UI tones: charcoal glass, bronze rim, Blizzard's UI gold (1, 0.82, 0).
+NAVY, NAVY_EDGE = (14, 14, 16), (36, 32, 27)   # (names kept: the dark base and its lighter edge)
+GOLD, BRONZE, AMBER = (255, 209, 0), (176, 128, 44), (214, 150, 24)
 
 
 def tga(path, size, pixel):
@@ -41,7 +42,7 @@ def disc(x, y):
     rim = smooth(0.925, 0.945, d) * (1 - smooth(0.96, 0.975, d))
     inner_rim = smooth(0.335, 0.345, d) * (1 - smooth(0.355, 0.365, d)) * 0.6
     base = mix(NAVY, NAVY_EDGE, d)
-    c = mix(base, GOLD, max(rim, inner_rim))
+    c = mix(mix(base, BRONZE, rim), GOLD, inner_rim)
     return (*c, inside * (0.82 + 0.18 * max(rim, inner_rim)))
 
 
@@ -49,7 +50,7 @@ def hub(x, y):
     d = math.hypot(x, y)
     inside = 1 - smooth(0.94, 1.0, d)
     rim = smooth(0.86, 0.9, d) * 0.85
-    c = mix(mix(NAVY_EDGE, NAVY, d), GOLD, rim)
+    c = mix(mix(NAVY_EDGE, NAVY, d), BRONZE, rim)
     return (*c, inside * 0.97)
 
 
@@ -63,7 +64,7 @@ def wedge(n):
         ring = smooth(0.36, 0.40, d) * (1 - smooth(0.895, 0.91, d))
         a = side * ring * (0.45 + 0.45 * smooth(0.4, 0.9, d))
         edge = smooth(0.84, 0.89, d) * (1 - smooth(0.895, 0.91, d)) * side
-        c = mix(BLUE, GOLD, edge)
+        c = mix(AMBER, GOLD, edge)
         return (*c, max(a, edge * 0.95))
     return px
 

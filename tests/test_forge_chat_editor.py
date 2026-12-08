@@ -34,8 +34,8 @@ def test_editor_opens_and_escape_closes_it():
     lua, g, ns, ed = opened()
     assert g.ForgeChatWheelEditor.name == "ForgeChatWheelEditor" and ed.frame.shown
     assert "ForgeChatWheelEditor" in list(g.UISpecialFrames.values())
-    assert ed.rings[1].label.text == "Greetings" and ed.rings[7].label.text == "Talk..."
-    assert not ed.rings[8].frame.shown
+    assert ed.rings[1].label.text == "Greetings" and ed.rings[8].label.text == "Talk..."
+    assert ed.rings[8].frame.shown and not ed.new.enabled  # 8 rings: the wheel is full
     assert saved(g) is False  # looking doesn't make a saved copy
     ns.CloseEditor()
     assert not ed.frame.shown
@@ -125,38 +125,43 @@ def test_the_emote_box_stores_upper_case_and_blank_means_none():
 def test_move_up_and_down():
     lua, g, ns, ed = opened()
     assert not ed.rows[1].up.enabled and ed.rows[2].up.enabled
-    assert not ed.rows[6].down.enabled and ed.rows[1].down.enabled
+    n = len(ns.LINES[1].lines)
+    assert not ed.rows[n].down.enabled and ed.rows[1].down.enabled
     tap(ed.rows[2].up)
     lines = saved(g)[1].lines
     assert lines[1].text == "Light be with you, %t." and lines[2].text == "Well met, %t!"
     assert ed.rows[1].text.GetText(ed.rows[1].text) == "Light be with you, %t."
     tap(ed.rows[1].down)
     assert lines[1].text == "Well met, %t!" and lines[2].text == "Light be with you, %t."
-    assert len(ns.LINES[1].lines) == 6 and ns.LINES[1].lines[1].text == "Well met, %t!"
+    assert ns.LINES[1].lines[1].text == "Well met, %t!"
 
 
 def test_delete_a_line():
     lua, g, ns, ed = opened()
+    n = len(ns.LINES[1].lines)
     tap(ed.rows[1].remove)
     lines = saved(g)[1].lines
-    assert len(lines) == 5 and lines[1].text == "Light be with you, %t."
-    assert not ed.rows[6].frame.shown
-    assert len(ns.LINES[1].lines) == 6
+    assert len(lines) == n - 1 and lines[1].text == "Light be with you, %t."
+    assert not ed.rows[n].frame.shown
+    assert len(ns.LINES[1].lines) == n
 
 
-def test_add_line_is_capped_at_eight():
+def test_editor_holds_more_lines_than_the_wheel_shows_and_caps_at_fourteen():
     lua, g, ns, ed = opened()
-    for _ in range(5):
+    n = len(ns.LINES[1].lines)
+    assert n > ns.MAX and ed.rows[n].frame.shown  # the editor lists every line, filtered or not
+    for _ in range(14 - n):
         tap(ed.add)
-    assert len(saved(g)[1].lines) == 8
-    assert not ed.add.enabled and ed.rows[8].frame.shown
+    assert len(saved(g)[1].lines) == 14
+    assert not ed.add.enabled and ed.rows[14].frame.shown
     tap(ed.add)  # a stray tap does nothing
-    assert len(saved(g)[1].lines) == 8
-    assert len(ns.LINES[1].lines) == 6
+    assert len(saved(g)[1].lines) == 14
+    assert len(ns.LINES[1].lines) == n
 
 
 def test_new_ring_rename_and_delete_ring():
     lua, g, ns, ed = opened()
+    tap(ed.delRing)  # the wheel starts full at 8
     tap(ed.new)
     rings = saved(g)
     assert len(rings) == 8 and rings[8].name == "New ring"
@@ -171,7 +176,7 @@ def test_new_ring_rename_and_delete_ring():
     assert len(rings[8].lines) == 1
     tap(ed.delRing)
     assert len(rings) == 7 and ed.new.enabled and not ed.rings[8].frame.shown
-    assert len(ns.LINES) == 7  # Lines.lua untouched
+    assert len(ns.LINES) == 8  # Lines.lua untouched
 
 
 def test_blank_name_is_ignored():
@@ -183,7 +188,7 @@ def test_blank_name_is_ignored():
 
 def test_deleting_every_ring_leaves_a_usable_editor():
     lua, g, ns, ed = opened()
-    for _ in range(7):
+    for _ in range(8):
         tap(ed.delRing)
     assert len(saved(g)) == 0 and not ed.delRing.enabled and not ed.add.enabled
     tap(ed.new)
@@ -192,7 +197,7 @@ def test_deleting_every_ring_leaves_a_usable_editor():
 
 def test_a_talk_ring_shows_a_note_instead_of_rows():
     lua, g, ns, ed = opened()
-    select_ring(ed, 7)
+    select_ring(ed, 8)
     assert ed.note.text == "Opens the chat box; no lines"
     assert not any(r.frame.shown for r in ed.rows.values())
     assert not ed.add.enabled
@@ -215,8 +220,8 @@ def test_restore_built_in_lines_asks_nothing():
     assert saved(g) is not False
     tap(ed.restore)
     assert saved(g) is False
-    assert len(ns.Rings()) == 7 and ed.rings[1].label.text == "Greetings"
-    assert len(ed.rows[1].text.GetText(ed.rows[1].text)) > 0 and ed.rows[6].frame.shown
+    assert len(ns.Rings()) == 8 and ed.rings[1].label.text == "Greetings"
+    assert len(ed.rows[1].text.GetText(ed.rows[1].text)) > 0 and ed.rows[8].frame.shown
 
 
 def test_close_button_closes():
@@ -239,3 +244,45 @@ def test_no_stray_globals():
         "ForgeChatWheelFrame", "ForgeChatWheelKeys", "ForgeChatWheelEditor",
         "SLASH_FORGECHATWHEEL1", "BINDING_NAME_FORGECHATWHEEL_TOGGLE",
     }
+
+
+def test_who_button_cycles_everyone_race_class_everyone():
+    lua, g, ns, ed = opened()
+    g.myrace, g.myclass = "NightElf", "HUNTER"
+    who = ed.rows[4].who  # "Good to see a friendly face": for everyone
+    seen = [who.label.text]
+    for _ in range(3):
+        tap(who)
+        seen.append(who.label.text)
+    assert seen == ["Everyone", "NightElf", "HUNTER", "Everyone"]
+    tap(who)
+    line = saved(g)[1].lines[4]
+    assert line.race[1] == "NightElf" and line["class"] is None
+    tap(who)
+    assert line.race is None and line["class"][1] == "HUNTER"
+    tap(who)
+    assert line.race is None and line["class"] is None
+    assert ns.LINES[1].lines[4].race is None  # built-in untouched
+
+
+def test_the_editor_shows_filtered_lines_that_the_wheel_hides():
+    lua, g, ns, ed = opened()  # a Draenei Shaman: the Dwarf line isn't on their wheel
+    dwarf = next(j for j in range(1, 15) if ed.rows[j].text.GetText(ed.rows[j].text).startswith("Well met, %t! Bless me beard"))
+    assert ed.rows[dwarf].who.label.text == "Dwarf"
+    assert "Well met, %t! Bless me beard, good to see ye." not in [
+        ns.LinesFor(1)[i].text for i in range(1, len(ns.LinesFor(1)) + 1)]
+
+
+def test_the_panel_uses_charcoal_and_bronze_not_blue():
+    lua, g, ns, ed = opened()
+    select_ring(ed, 2)
+    r, gr, b = ed.rings[2].bg.color[1], ed.rings[2].bg.color[2], ed.rings[2].bg.color[3]
+    assert r > b and gr > b  # warm: bronze, never blue
+
+
+def test_the_dialog_background_is_optional():
+    lua, g, ns, ed = opened()
+    lua.execute('badtextures["Interface\\\\DialogFrame\\\\UI-DialogBox-Background-Dark"] = true')
+    ns.CloseEditor(); ns.OpenEditor()
+    skins = [f for f in g.allframes.values() if f.texture == "Interface\\DialogFrame\\UI-DialogBox-Background-Dark"]
+    assert skins and not any(f.shown for f in skins)

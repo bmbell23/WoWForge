@@ -3,15 +3,17 @@
 -- (the saved copy of Lines.lua) and re-renders the wheel if it's open.
 local ADDON, ns = ...
 
--- Look: constants, never settings (README rule 6).
+-- Look: constants, never settings (README rule 6). Charcoal with Blizzard's gold, picked = bronze.
 local GOLD = { 1.00, 0.82, 0.00 }
-local NAVY = { 0.05, 0.07, 0.12 }
-local FIELD = { 0.12, 0.16, 0.25 }
-local BUTTON = { 0.14, 0.20, 0.34 }
-local PICKED = { 0.22, 0.32, 0.55 }
+local NAVY = { 0.05, 0.05, 0.06 }
+local FIELD = { 0.13, 0.12, 0.11 }
+local BUTTON = { 0.18, 0.16, 0.13 }
+local PICKED = { 0.42, 0.30, 0.06 }
 local GREY = { 0.55, 0.55, 0.55 }
+local DIALOG_BG = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark"  -- optional, see ns.Blizzard
 
-local SLOTS = ns.MAX or 8          -- rings, and lines per ring
+local SLOTS = ns.MAX or 8          -- rings (the wheel holds 8)
+local ROWS = ns.MAX_LINES or 14    -- lines per ring: the editor shows all of them, the wheel 8
 local BTN_H, GAP = 34, 4           -- touch-friendly: every button is at least 32 tall
 local ORDER = { "SAY", "YELL", "EMOTE", "PARTY" }
 local CHAN_LABEL = { SAY = "Say", YELL = "Yell", EMOTE = "Emote", PARTY = "Party" }
@@ -73,7 +75,7 @@ end
 
 -- ---------------------------------------------------------------- the panel
 
-local W, H, LEFT_W = 640, 540, 170
+local W, H, LEFT_W = 730, 640, 170
 local panel = CreateFrame("Frame", "ForgeChatWheelEditor", UIParent)
 panel:SetSize(W, H)
 panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
@@ -82,6 +84,8 @@ panel:SetClampedToScreen(true)
 panel:SetMovable(true)
 panel:EnableMouse(true)
 backdrop(panel, NAVY, 0.95)
+local skin = panel:CreateTexture(nil, "BORDER")  -- Blizzard's dark dialog background over it
+skin:SetAllPoints(panel)
 panel:Hide()
 if type(UISpecialFrames) == "table" then
     table.insert(UISpecialFrames, "ForgeChatWheelEditor")  -- Escape closes it
@@ -160,7 +164,7 @@ at(ed.delRing.frame, panel, 12 + half + GAP, leftY - 2 * (BTN_H + GAP))
 
 -- Right: the selected ring's lines.
 local RX = 12 + LEFT_W + 14
-local TEXT_W, CHAN_W, EMOTE_W, SMALL_W = 156, 58, 66, 44
+local TEXT_W, CHAN_W, EMOTE_W, WHO_W, SMALL_W = 156, 58, 66, 84, 44
 ed.note = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 ed.note:SetPoint("TOPLEFT", panel, "TOPLEFT", RX, -54)
 ed.note:SetText("")
@@ -170,7 +174,7 @@ local function lineAt(j)
     return r, r and r.lines and r.lines[j]
 end
 
-for j = 1, SLOTS do
+for j = 1, ROWS do
     local row = {}
     row.frame = CreateFrame("Frame", nil, panel)
     row.frame:SetSize(W - RX - 12, BTN_H)
@@ -215,7 +219,25 @@ for j = 1, SLOTS do
         box:SetScript("OnEscapePressed", function(self) self:ClearFocus(); refresh() end)
     end
 
-    local x = TEXT_W + CHAN_W + EMOTE_W + 3 * GAP
+    -- Who sees the line: Everyone -> this character's race -> its class -> Everyone.
+    row.who = button(row.frame, WHO_W, BTN_H, "Everyone", function()
+        mutate(function(rs)
+            local line = rs[sel] and rs[sel].lines and rs[sel].lines[j]
+            if not line then return end
+            local race, class = ns.Me()
+            if not (line.race or line.class) then
+                if race then line.race = { race } elseif class then line.class = { class } end
+            elseif line.race then
+                line.race = nil
+                line.class = class and { class } or nil
+            else
+                line.class = nil
+            end
+        end)
+    end)
+    at(row.who.frame, row.frame, TEXT_W + CHAN_W + EMOTE_W + 3 * GAP, 0)
+
+    local x = TEXT_W + CHAN_W + EMOTE_W + WHO_W + 4 * GAP
     row.up = button(row.frame, SMALL_W, BTN_H, "Up", function()
         mutate(function(rs)
             local ls = rs[sel] and rs[sel].lines
@@ -240,20 +262,23 @@ for j = 1, SLOTS do
     ed.rows[j] = row
 end
 
-ed.add = button(panel, 160, BTN_H, "Add line", function()
+ed.add = button(panel, LEFT_W, BTN_H, "Add line", function()
     mutate(function(rs)
         local r = rs[sel]
         if not r or r.talk then return end
         r.lines = r.lines or {}
-        if #r.lines >= max() then return end
+        if #r.lines >= ROWS then return end
         table.insert(r.lines, { text = "New line" })
     end)
 end)
-at(ed.add.frame, panel, RX, -44 - SLOTS * (BTN_H + GAP) - 4)
+at(ed.add.frame, panel, 12, leftY - 3 * (BTN_H + GAP))  -- under Delete ring
 
 local hint = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-hint:SetPoint("TOPLEFT", panel, "TOPLEFT", RX, -44 - SLOTS * (BTN_H + GAP) - 4 - BTN_H - GAP)
-hint:SetText("Press Enter in a box to save it.  %t = your target's name.  Emote: WAVE, BOW...")
+hint:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 244, 12)  -- between Restore and Close
+hint:SetWidth(W - 244 - 120 - 24)
+hint:SetJustifyH("LEFT")
+hint:SetText("Press Enter in a box to save it.  %t = your target's name.  Emote: WAVE, BOW...  "
+    .. "Who: Everyone, then your race, then your class. The wheel shows 8 lines: yours first.")
 
 -- Bottom bar.
 ed.restore = button(panel, 220, BTN_H, "Restore built-in lines", function()
@@ -268,8 +293,22 @@ ed.close.frame:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -12, 12)
 
 -- ---------------------------------------------------------------- showing what's saved
 
+-- The Who button's text: who the line is for.
+local function whoText(line)
+    local parts = {}
+    for _, key in ipairs({ "race", "class" }) do
+        local list = line[key]
+        if type(list) == "table" and #list > 0 then parts[#parts + 1] = tostring(list[1]) end
+    end
+    if #parts == 0 then return "Everyone" end
+    local text = table.concat(parts, "+")
+    if string.len(text) > 11 then text = string.sub(text, 1, 10) .. ".." end
+    return text
+end
+
 function refresh()
     if not ns.db then return end
+    if ns.Blizzard then ns.Blizzard(skin, DIALOG_BG) end
     local list = ns.Rings()
     local n = #list
     if sel > n then sel = n end
@@ -292,12 +331,13 @@ function refresh()
     enable(ed.delRing, r ~= nil)
 
     local lines = (r and not r.talk and r.lines) or {}
-    for j = 1, SLOTS do
+    for j = 1, ROWS do
         local row, line = ed.rows[j], lines[j]
         if line then
             row.text:SetText(line.text or "")
             row.chan.label:SetText(line.chan and (CHAN_LABEL[string.upper(line.chan)] or line.chan) or "Auto")
             row.emote:SetText(line.emote and string.upper(line.emote) or "")
+            row.who.label:SetText(whoText(line))
             enable(row.up, j > 1)
             enable(row.down, j < #lines)
             row.frame:Show()
@@ -312,7 +352,7 @@ function refresh()
     else
         ed.note:SetText("")
     end
-    enable(ed.add, r ~= nil and not r.talk and #lines < max())
+    enable(ed.add, r ~= nil and not r.talk and #lines < ROWS)
 end
 
 function ns.OpenEditor()
