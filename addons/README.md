@@ -47,8 +47,11 @@ Each of these cost a round trip with Brandon in game. `lib/ForgeUI.lua` does the
    Blizzard element (XP bar, minimap...), it `SetParent`s onto that frame (`UI.RideOn`). Anchoring
    alone looked fine until a fader addon faded the bar and not us (#22). As a child we inherit its
    alpha, scale, show/hide and position, so Edit Mode, movers and faders just work.
-2. **No movers of our own** for something Blizzard already lets you move (#20). Moving the
-   Blizzard element moves ours.
+2. **Nothing of our own that Blizzard already has**: no movers (#20), no extra keys. Moving the
+   Blizzard element moves ours, and Blizzard's own key/command drives ours
+   (`UI.AfterBlizzard("ToggleMinimap", ...)`, #25). Keybinds go in `category="ADDONS"`
+   with a self-explanatory `BINDING_NAME_` and no `header` (WoW Forever showed the header raw).
+   On WoW Forever 1.60.1, `Minimap` sits directly on `UIParent`, not inside `MinimapCluster`.
 3. **Hide the look, not the frame**: `UI.SetArtVisible(host, false, ours)` zeroes the textures and
    children and never the frame's own alpha, which belongs to the client and the faders (#22).
    Use a real `Hide()` only when hiding is the feature, and then `UI.KeepHidden` so zoning,
@@ -62,8 +65,14 @@ Each of these cost a round trip with Brandon in game. `lib/ForgeUI.lua` does the
 6. **Match the client's look**: colours come from Blizzard's own (`0.00, 0.39, 0.88` XP blue,
    `0.58, 0.00, 0.55` XP purple), and they're **constants, not settings**. ForgeDB saves defaults
    into SavedVariables, so a colour in `DEFAULTS` gets stuck at its first value forever (#22).
-7. **Never write fields onto Blizzard frames** (taint). Keep our state in local tables.
-8. **Ship check**: after a merge, the deploy takes a minute or two. The installer prints
+7. **Hiding means hiding every layer, and re-checking**: hide the container *and* the frame
+   inside it (either can be shown or re-parented on its own), and call `UI.EnforceHidden()` on
+   `UI.INTERACTION_EVENTS` with `UI.NowAndSoon` (faders act a beat after the event). The minimap
+   popped back after NPC talk until we did (#25).
+8. **Ship a `/<cmd> debug`** for anything that fights other addons: `UI.SetDebug` prints who
+   showed a kept-hidden frame (`debugstack`), so "it still happens" is fixed in one round trip.
+9. **Never write fields onto Blizzard frames** (taint). Keep our state in local tables.
+10. **Ship check**: after a merge, the deploy takes a minute or two. The installer prints
    `old -> new` per addon. `unchanged` right after a merge means the deploy hasn't finished yet:
    check `/addons`, then run it again.
 

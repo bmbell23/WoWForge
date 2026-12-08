@@ -102,16 +102,68 @@ function UI.SetArtVisible(host, on, keep)
     end
 end
 
--- Keep a Blizzard frame hidden while shouldHide() says so, whoever calls Show() on it
--- (zoning, cinematics, quest windows, other addons). Hooks each frame once.
-local keepRules = {}
+-- Keep a Blizzard frame hidden while shouldHide() says so, whoever shows it: zoning,
+-- cinematics, NPC windows, fader addons. Catches Show() (OnShow), being re-parented
+-- out from under a hidden parent (SetParent), and anything else when the addon calls
+-- UI.EnforceHidden() (do that on events where things pop back, e.g. NPC interaction).
+-- Hide the inner frame too, not just its container: a child that gets re-parented or
+-- shown on its own never fires the container's OnShow (#25).
+local keepRules, debugOn = {}, false
+
+-- /<cmd> debug: report who shows a kept-hidden frame (a short call stack), so a
+-- "it still pops up" needs one try in game, not three.
+function UI.SetDebug(on) debugOn = on and true or false end
+function UI.IsDebug() return debugOn end
+
+local function enforce(frame, why)
+    local rule = keepRules[frame]
+    if not (rule and rule() and frame:IsShown()) then return end
+    if debugOn then
+        local stack = debugstack and debugstack(3, 3, 0) or "(no stack)"
+        print("|cff3fa0ffForgeUI|r " .. (frame:GetName() or "?") .. " " .. why .. ", hiding it. Caller:\n" .. stack)
+    end
+    UI.ForFrame(frame, function() if keepRules[frame]() then frame:Hide() end end)
+end
+
 function UI.KeepHidden(frame, shouldHide)
     local first = keepRules[frame] == nil
     keepRules[frame] = shouldHide
     if not first then return end
-    frame:HookScript("OnShow", function(self)
-        if keepRules[self]() then
-            UI.ForFrame(self, function() if keepRules[self]() then self:Hide() end end)
-        end
-    end)
+    frame:HookScript("OnShow", function(self) enforce(self, "was shown") end)
+    if hooksecurefunc then
+        hooksecurefunc(frame, "SetParent", function(self) enforce(self, "was re-parented") end)
+    end
+end
+
+function UI.EnforceHidden(why)
+    for frame in pairs(keepRules) do enforce(frame, why or "found showing") end
+end
+
+-- Follow one of Blizzard's own commands (e.g. "ToggleMinimap", which its keybind calls):
+-- fn runs after it. Use it instead of inventing a new key for something Blizzard already
+-- has (#25). Returns false if this client has no such function.
+function UI.AfterBlizzard(fnName, fn)
+    if not (hooksecurefunc and type(_G[fnName]) == "function") then return false end
+    hooksecurefunc(fnName, fn)
+    return true
+end
+
+-- Events where Blizzard or other addons tend to bring frames back. Unknown ones are
+-- skipped (RegisterEvent errors on events a client doesn't have).
+UI.INTERACTION_EVENTS = {
+    "GOSSIP_SHOW", "GOSSIP_CLOSED", "QUEST_GREETING", "QUEST_DETAIL", "QUEST_PROGRESS",
+    "QUEST_COMPLETE", "QUEST_FINISHED", "MERCHANT_SHOW", "MERCHANT_CLOSED", "TRAINER_SHOW",
+    "TRAINER_CLOSED", "TAXIMAP_OPENED", "TAXIMAP_CLOSED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
+    "MAIL_SHOW", "MAIL_CLOSED", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "LOOT_CLOSED",
+    "CINEMATIC_STOP", "PLAY_MOVIE", "STOP_MOVIE", "PLAYER_INTERACTION_MANAGER_FRAME_SHOW",
+    "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED",
+}
+function UI.RegisterEvents(frame, list)
+    for _, e in ipairs(list) do pcall(frame.RegisterEvent, frame, e) end
+end
+
+-- Run fn now and again a moment later (fader addons often act a beat after the event).
+function UI.NowAndSoon(fn, delay)
+    fn()
+    if C_Timer and C_Timer.After then C_Timer.After(delay or 0.5, fn) end
 end

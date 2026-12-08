@@ -1,5 +1,6 @@
 <Bindings>
-    <Binding name="FORGEMINIMAP_TOGGLE" header="FORGEMINIMAP">
+    <!-- category="ADDONS": the modern Keybindings panel lists it under AddOns (no header row) -->
+    <Binding name="FORGEMINIMAP_TOGGLE" category="ADDONS">
         SlashCmdList.FORGEMINIMAP("toggle")
     </Binding>
 </Bindings>

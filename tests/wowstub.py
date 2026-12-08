@@ -5,6 +5,7 @@ Shared by every addon's tests, so each new addon starts from what earlier ones t
     lua, g, ns = load_addon("ForgeXP", extra=XP_API, saved={"ForgeXPDB": "{ ... }"})
     g.fire("PLAYER_XP_UPDATE", "player")   # to every frame that registered the event
     g.incombat = True                      # InCombatLockdown()
+    g.runtimers()                          # fire queued C_Timer.After callbacks
     lua.execute('mouseover = SomeFrame')   # GetMouseFocus()
     frame.parent / .point / .alpha / .shown are plain fields you can assert on.
 
@@ -62,6 +63,17 @@ WorldFrame = newframe("WorldFrame")
 SlashCmdList = {}
 incombat = false
 function InCombatLockdown() return incombat end
+-- hooksecurefunc on a frame method: runs fn after the original, like WoW.
+function hooksecurefunc(t, name, fn)
+  if type(t) == "string" then t, name, fn = _G, t, name end  -- the global-function form
+  local orig = t[name]
+  rawset(t, name, function(...) local r = orig(...); fn(...); return r end)
+end
+-- C_Timer.After queues; runtimers() fires everything queued (time passes).
+timers = {}
+C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
+function runtimers() local q = timers; timers = {}; for _, fn in ipairs(q) do fn() end end
+function debugstack() return "SomeFaderAddon\\Fader.lua:42: in function 'FadeIn'" end
 function GetMouseFocus() return mouseover end
 function fire(event, ...)
   for _, f in ipairs(allframes) do
@@ -114,4 +126,4 @@ def new_globals(name: str, extra: str = "") -> set[str]:
     lua = runtime(extra)
     before = set(lua.globals().globalnames().values())
     run_files(lua, name)
-    return set(lua.globals().globalnames().values()) - before - {"printed"}
+    return set(lua.globals().globalnames().values()) - before - {"printed", "timers"}
