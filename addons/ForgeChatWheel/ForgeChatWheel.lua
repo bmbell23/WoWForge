@@ -7,12 +7,14 @@
 -- If WoW still drops a line (no echo back), it lands in the chat box: Enter or A sends it.
 -- Point at a slot to select it: the right stick, the mouse or a touch drag, by direction.
 -- While the wheel is open (out of combat) these keys drive it: arrows and the D-pad move,
--- Enter / Space / A / right-stick click picks, 1-8 pick directly, Backspace / Escape / B go back.
+-- Enter / Space / A / right-stick click picks, 1-9 pick directly, Backspace / Escape / B go back.
 -- In combat WoW blocks key overrides, so the wheel is mouse / touch only until combat ends.
 --
--- The built-in lines live in Lines.lua; /fcw add|del|name edits a saved copy in game.
--- A line can be for one race or class only (race = {...}, class = {...}): the wheel shows the
--- lines that fit this character, theirs first, up to 8 (ns.LinesFor).
+-- The built-in lines live in Lines.lua; /fcw add|del|fav|name edits a saved copy in game.
+-- A ring holds a big list of lines. Its wheel shows "Random" in the top slot (a line drawn from
+-- the whole list that fits this character, never the same one twice running), then the lines
+-- marked fav = true, up to 12 slots (ns.LinesFor). A line can be for one race or class only
+-- (race = {...}, class = {...}): this character's favourites come first, then the generic ones.
 -- Looks: our own art (Art\*.tga) is the base; with art = "blizzard" the game's own border,
 -- icons and backgrounds go on top, each one optional (/fcw art forge turns them all off).
 -- Settings are account-wide unless this character opts in with /fcw char.
@@ -37,12 +39,22 @@ BINDING_NAME_FORGECHATWHEEL_TOGGLE = "ForgeChatWheel: open / close the chat whee
 local GOLD = { 1.00, 0.82, 0.00 }
 local DARK = { 0.05, 0.05, 0.06 }
 local LIT = { 0.55, 0.38, 0.06 }   -- the selected slot when the wedge can't swing to it
-local MAX, RADIUS, SLOT_W, SLOT_H = 8, 150, 124, 46
-local MAX_LINES = 14                              -- lines kept per ring; the wheel shows MAX of them
-local DISC = 2 * RADIUS + 140                    -- the wheel art's size on screen
+local MAX, MAX_RINGS = 12, 8      -- slots on a line ring (Random + 11 favourites); on the category ring
+local LINE_LIMIT = 200             -- a sane ceiling on a ring's list (the editor pages through it)
+-- Sizes, at the wheel's natural scale (~1.9x what v1.2 had). ns.Open shrinks the whole frame
+-- when the screen is too small, so nothing here has to change for that.
+local K = 1.9
+local RADIUS, SLOT_W, SLOT_H = 150 * K, 124 * K, 46 * K
+local SLOT_GAP = 8                                  -- clear space between neighbouring slots
+local DISC = 2 * RADIUS + 140 * K                   -- the wheel art's size on screen
+local HUB = 116 * K
+local BELOW = 118                                   -- under the disc: the preview (3 lines) and the hint
+local FONT_STEPS = { 20, 18, 16, 14, 12 }           -- slot text: biggest first, shrink to fit
+local PREVIEW_SIZE, HINT_SIZE = 16, 13
+local EDGE = 0.9                                    -- the wheel plus text may use this much of the screen
 local ART = "Interface\\AddOns\\ForgeChatWheel\\Art\\"  -- made by scripts/make_wheel_art.py
-ns.MAX = MAX
-ns.MAX_LINES = MAX_LINES
+ns.MAX, ns.MAX_RINGS, ns.LINE_LIMIT = MAX, MAX_RINGS, LINE_LIMIT
+ns.RADIUS, ns.SLOT_H, ns.DISC, ns.BELOW = RADIUS, SLOT_H, DISC, BELOW
 
 -- The game's own textures, by path. None of them can be checked offline for this client, so
 -- each is optional: SetTexture says false (modern clients) or errors -> we hide it and our
@@ -62,7 +74,7 @@ local KEYS = {
     ENTER = "PICK", SPACE = "PICK", PAD1 = "PICK",
     BACKSPACE = "BACK", ESCAPE = "BACK", PAD2 = "BACK", PADRSTICK = "PICK",
 }
-for i = 1, MAX do KEYS[tostring(i)] = tostring(i) end
+for i = 1, 9 do KEYS[tostring(i)] = tostring(i) end  -- (there's no key called "10")
 
 -- Chat type -> the slash that opens the chat box on it ("Talk...").
 local SLASH = {
@@ -130,22 +142,53 @@ function ns.Fits(line)
     return "mine"
 end
 
--- What the wheel shows for a ring (a ring table or its index): the lines that fit, race/class
--- ones first, then the rest, at most MAX. The editor ignores this and shows every line.
-function ns.LinesFor(r)
+-- The lines of a ring (a ring table or its index) that fit this character: race/class ones
+-- first, then the rest, each in list order. onlyFavs keeps just the favourites. No cap.
+function ns.PoolFor(r, onlyFavs)
     if type(r) == "number" then r = ns.Rings()[r] end
     local mine, rest = {}, {}
     for _, line in ipairs(r and r.lines or {}) do
         local fit = ns.Fits(line)
-        if fit == "mine" then mine[#mine + 1] = line elseif fit then rest[#rest + 1] = line end
-    end
-    local out = {}
-    for _, group in ipairs({ mine, rest }) do
-        for _, line in ipairs(group) do
-            if #out < MAX then out[#out + 1] = line end
+        if fit and (line.fav or not onlyFavs) then
+            local group = fit == "mine" and mine or rest
+            group[#group + 1] = line
         end
     end
+    for _, line in ipairs(rest) do mine[#mine + 1] = line end
+    return mine
+end
+
+function ns.FavsFor(r) return ns.PoolFor(r, true) end
+
+-- "Random" stands in the top slot of a line ring; picking it says a random line of the pool.
+local RANDOM = { random = true }
+ns.RANDOM = RANDOM
+
+-- What the wheel shows for a ring: Random, then this character's favourites (theirs first),
+-- up to MAX slots. Nothing at all when no line fits (so the ring can't be opened).
+function ns.LinesFor(r)
+    if #ns.PoolFor(r) == 0 then return {} end
+    local out = { RANDOM }
+    for _, line in ipairs(ns.FavsFor(r)) do
+        if #out < MAX then out[#out + 1] = line end
+    end
     return out
+end
+
+-- A random line of the ring's pool, never the one drawn last (when there's another to draw).
+local lastRandom
+local function lineKey(line) return (line.text or "") .. "|" .. (line.emote or "") end
+function ns.RandomLine(r)
+    local pool = ns.PoolFor(r)
+    if #pool == 0 then return nil end
+    local choices = {}
+    for _, line in ipairs(pool) do
+        if lineKey(line) ~= lastRandom then choices[#choices + 1] = line end
+    end
+    if #choices == 0 then choices = pool end
+    local line = choices[math.random(#choices)]
+    lastRandom = lineKey(line)
+    return line
 end
 
 function ns.Rings()
@@ -193,7 +236,7 @@ end
 -- ---------------------------------------------------------------- sending, and noticing when it didn't
 -- WoW can drop an addon's chat without an error (#17: emotes went out, /s lines didn't).
 -- So every line we send has to come back to us as a CHAT_MSG_* echo; if it doesn't, or WoW
--- reports the action blocked, the line goes into the chat box and Enter (or A) sends it.
+-- reports the action blocked, the line goes into the chat box and Enter sends it.
 local debugOn = false
 local pending          -- the line we're waiting to see echoed: { text, chan }
 local told = false     -- the "press Enter" hint, once a session
@@ -216,7 +259,7 @@ function ns.ToChatBox(text, chan)
         ChatFrame_OpenChat(line)
         if not told then
             told = true
-            say("WoW didn't let me say that for you, so it's in the chat box: press Enter (or A) to send. "
+            say("WoW didn't let me say that for you, so it's in the chat box: press Enter to send. "
                 .. "/fcw send chat skips the try next time.")
         end
     else
@@ -274,7 +317,7 @@ end
 -- ---------------------------------------------------------------- the wheel
 
 local wheel = CreateFrame("Frame", "ForgeChatWheelFrame", UIParent)
-wheel:SetSize(DISC, DISC + 60)
+wheel:SetSize(DISC, DISC + BELOW)
 wheel:SetFrameStrata("DIALOG")
 wheel:SetClampedToScreen(true)
 wheel:Hide()
@@ -288,6 +331,62 @@ local function paint(tex, c, a)
     else tex:SetTexture(c[1], c[2], c[3], a) end
 end
 
+-- Text sizes. The font file and its outline flags come from the client's own GameFontNormal
+-- (the path differs by client and locale); every call is guarded, since an older client may lack
+-- any of them, and then the text just stays at the template's size.
+local function fontOf(name)
+    local obj = _G[name]
+    if obj and obj.GetFont then
+        local ok, path, _, flags = pcall(obj.GetFont, obj)
+        if ok and path then return path, flags or "" end
+    end
+end
+
+local function setFont(fs, size, from)
+    if not fs.SetFont then return false end
+    local path, flags = fontOf(from or "GameFontNormal")
+    if not path and from then path, flags = fontOf("GameFontNormal") end
+    if not path then return false end
+    local ok = pcall(fs.SetFont, fs, path, size, flags)
+    return ok
+end
+
+local function plain(text)  -- the text as it reads, without |cAARRGGBB ... |r colour codes
+    return (string.gsub(string.gsub(text or "", "|c%x%x%x%x%x%x%x%x", ""), "|r", ""))
+end
+
+-- A FontString nobody sees, to measure single words with (a label's own GetStringWidth may be
+-- the wrapped width or the unwrapped one, depending on the client).
+local meas
+
+-- Put `text` in `fs` (a wrapped label `w` wide) at the biggest size of FONT_STEPS that fits in `h`
+-- and doesn't overflow `w` on its longest unbreakable word. Returns the size used.
+local function fitText(fs, text, w, h)
+    local longest = ""
+    for word in string.gmatch(plain(text), "%S+") do
+        if string.len(word) > string.len(longest) then longest = word end
+    end
+    local used
+    if fs.SetWidth then fs:SetWidth(w) end
+    for _, size in ipairs(FONT_STEPS) do
+        used = size
+        setFont(fs, size)
+        if fs.SetShadowOffset then fs:SetShadowOffset(1, -1) end
+        fs:SetText(text)
+        local ok = true
+        local sh = fs.GetStringHeight and fs:GetStringHeight()
+        if type(sh) == "number" and sh > h then ok = false end
+        if ok and meas and longest ~= "" then
+            setFont(meas, size)
+            meas:SetText(longest)
+            local sw = meas.GetStringWidth and meas:GetStringWidth()
+            if type(sw) == "number" and sw > w then ok = false end
+        end
+        if ok then break end
+    end
+    return used
+end
+
 local function newSlot(parent, w, h)
     local b = CreateFrame("Button", nil, parent)
     b:SetSize(w, h)
@@ -295,7 +394,10 @@ local function newSlot(parent, w, h)
     b.bg:SetAllPoints(b)
     b.label = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     b.label:SetPoint("CENTER", b, "CENTER", 0, 0)
-    b.label:SetSize(w - 6, h)
+    b.label:SetWidth(w - 6)
+    if b.label.SetHeight then b.label:SetHeight(0) end            -- as tall as the text (so we can measure it)
+    if b.label.SetWordWrap then b.label:SetWordWrap(true) end
+    if b.label.SetJustifyH then b.label:SetJustifyH("CENTER") end
     if b.label.SetShadowOffset then b.label:SetShadowOffset(1, -1) end
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     return b
@@ -330,22 +432,29 @@ local function setBadge(b, path)
     if on then ns.Blizzard(b.border, BORDER) else b.border:Hide() end
     return on
 end
-local disc = wheel:CreateTexture(nil, "BACKGROUND")
+meas = wheel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+meas:SetPoint("TOPLEFT", wheel, "TOPLEFT", 0, 0)
+meas:SetAlpha(0)
+local disc = wheel:CreateTexture(nil, "BACKGROUND")   -- the fill: 256px, a smooth gradient
 disc:SetTexture(ART .. "disc")
 disc:SetSize(DISC, DISC)
-disc:SetPoint("CENTER", wheel, "CENTER", 0, 30)
+disc:SetPoint("CENTER", wheel, "CENTER", 0, BELOW / 2)
+local rim = wheel:CreateTexture(nil, "ARTWORK")        -- the gold rim: its own 1024px file, so it stays crisp
+rim:SetTexture(ART .. "rim")
+rim:SetSize(DISC, DISC)
+rim:SetPoint("CENTER", disc, "CENTER", 0, 0)
 local wedge = wheel:CreateTexture(nil, "BORDER")
 wedge:SetSize(DISC, DISC)
 wedge:SetPoint("CENTER", disc, "CENTER", 0, 0)
 local canSpin = wedge.SetRotation ~= nil
 ns.wedge = wedge
 
-local center = newSlot(wheel, 116, 116)
+local center = newSlot(wheel, HUB, HUB)
 center:SetPoint("CENTER", disc, "CENTER", 0, 0)
 center.hub = center:CreateTexture(nil, "BORDER")
 center.hub:SetTexture(ART .. "hub")
 center.hub:SetAllPoints(center)
-center.badge = newBadge(center, 104, 0.3)       -- a faint portrait of the ring behind the words
+center.badge = newBadge(center, 104 * K, 0.3)       -- a faint portrait of the ring behind the words
 center.badge.icon:SetPoint("CENTER", center, "CENTER", 0, 0)
 ns.center = center
 
@@ -354,20 +463,26 @@ ns.center = center
 local previewBg = wheel:CreateTexture(nil, "BACKGROUND")
 local preview = wheel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 preview:SetPoint("TOP", disc, "BOTTOM", 0, -6)
-preview:SetWidth(DISC + 80)
+preview:SetWidth(DISC - 20)
+setFont(preview, PREVIEW_SIZE, "GameFontHighlight")
 previewBg:SetPoint("TOPLEFT", preview, "TOPLEFT", -8, 4)
 previewBg:SetPoint("BOTTOMRIGHT", preview, "BOTTOMRIGHT", 8, -4)
 ns.preview = preview
 local hint = wheel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 hint:SetPoint("TOP", preview, "BOTTOM", 0, -8)
-hint:SetText("Stick: point and let go  |  A pick  |  B back  |  /fcw edit")
+hint:SetWidth(DISC)
+setFont(hint, HINT_SIZE, "GameFontDisableSmall")
+-- (the keyboard keys A/B-style still work, they just aren't advertised: Brandon's setup has no A/B)
+ns.HINT = "Right stick: point and let go   |   Click or tap to pick   |   Right-click: back   |   /fcw edit"
+hint:SetText(ns.HINT)
+ns.hint = hint
 
 local slots = {}
 ns.slots = slots
 for i = 1, MAX do
     local b = newSlot(wheel, SLOT_W, SLOT_H)
-    b.badge = newBadge(b, 34)
-    b.badge.icon:SetPoint("CENTER", b, "LEFT", 22, 0)
+    b.badge = newBadge(b, 34 * K)
+    b.badge.icon:SetPoint("CENTER", b, "LEFT", 22 * K, 0)
     b:SetScript("OnClick", function(_, button)
         if button == "RightButton" then ns.Back() else ns.Pick(i) end
     end)
@@ -394,7 +509,30 @@ local function items()
     return rings
 end
 
+local function cap() return ring and MAX or MAX_RINGS end  -- slots on this ring
+
+-- How wide a slot can be on an n-slot ring: as wide as it gets, but never touching a neighbour.
+-- Neighbours near the top and bottom sit side by side (so they limit the width), the ones at the
+-- sides sit one above the other (so they don't). Worked out from the slots' real positions.
+local widths = {}
+local function slotWidth(n)
+    if widths[n] then return widths[n] end
+    local w = SLOT_W
+    for i = 1, n do
+        for j = i + 1, n do
+            local ai, aj = (i - 1) * 2 * math.pi / n, (j - 1) * 2 * math.pi / n
+            local dx = math.abs(RADIUS * (math.sin(ai) - math.sin(aj)))
+            local dy = math.abs(RADIUS * (math.cos(ai) - math.cos(aj)))
+            if dy < SLOT_H + SLOT_GAP then w = math.min(w, dx - SLOT_GAP) end
+        end
+    end
+    widths[n] = math.floor(w)
+    return widths[n]
+end
+ns.SlotWidth = slotWidth
+
 local function label(item)
+    if item.random then return "Random" end
     if not ring then return item.name or "?" end
     local text = ns.Fill(item.text, true)
     if text == "" and item.emote then text = "/" .. string.lower(item.emote) end
@@ -405,22 +543,25 @@ end
 function ns.Render()
     if ring and not ns.Rings()[ring] then ring, sel = nil, 1 end  -- e.g. /fcw delring while open
     local list = items()
-    local n = math.min(#list, MAX)
+    local n = math.min(#list, cap())
     if sel > n then sel = math.max(n, 1) end
+    local w = slotWidth(math.max(n, 1))
     for i = 1, MAX do
         local b = slots[i]
         if i <= n then
             local angle = math.pi / 2 - (i - 1) * 2 * math.pi / n  -- clockwise from the top
             b:ClearAllPoints()
             b:SetPoint("CENTER", disc, "CENTER", RADIUS * math.cos(angle), RADIUS * math.sin(angle))
-            b.label:SetText(label(list[i]))
+            b:SetSize(w, SLOT_H)
             -- Top ring: the category's icon in its Blizzard ring, left of the name.
             local iconOn = false
             if ring then b.badge.icon:Hide(); b.badge.border:Hide()
             else iconOn = setBadge(b.badge, list[i].icon or ICON_NONE) end
             b.label:ClearAllPoints()
-            b.label:SetPoint("CENTER", b, "CENTER", iconOn and 20 or 0, 0)
-            b.label:SetSize(iconOn and SLOT_W - 50 or SLOT_W - 6, SLOT_H)
+            b.label:SetPoint("CENTER", b, "CENTER", iconOn and 20 * K or 0, 0)
+            local boxW = iconOn and w - 50 * K or w - 8
+            b.label:SetWidth(boxW)
+            fitText(b.label, label(list[i]), boxW, SLOT_H - 8)
             local on = i == sel
             if on and canSpin then
                 wedge:SetTexture(ART .. "wedge" .. n)
@@ -435,7 +576,10 @@ function ns.Render()
         end
     end
     paint(center.bg, DARK, 0)
-    setBadge(center.badge, (ring and ns.Rings()[ring].icon) or ICON_HUB)
+    -- The hub: no words at the top level, just the selected category's icon; inside a ring, its name.
+    local hubRing = ns.Rings()[ring or sel]
+    setBadge(center.badge, (hubRing and hubRing.icon) or ICON_HUB)
+    center.badge.icon:SetAlpha(ring and 0.3 or 0.9)
     if not ns.Blizzard(previewBg, TOOLTIP_BG, { 0.05, 0.05, 0.06, 0.8 }) then
         if previewBg.SetVertexColor then previewBg:SetVertexColor(1, 1, 1, 1) end
         paint(previewBg, DARK, 0.55)
@@ -446,6 +590,9 @@ function ns.Render()
     local item = list[sel]
     if not item then
         preview:SetText(ring and "No lines yet: /fcw edit" or "")
+    elseif item.random then
+        local k = #ns.PoolFor(ns.Rings()[ring])
+        preview:SetText(string.format("Random: one of %d line%s", k, k == 1 and "" or "s"))
     elseif ring then
         local chan = ns.Channel(item)
         preview:SetText("|cffaaaaaa" .. (SLASH[chan] or chan) .. "|r" .. ns.Fill(item.text, true)
@@ -453,10 +600,14 @@ function ns.Render()
     elseif item.talk then
         preview:SetText("Opens the chat box on " .. (SLASH[ns.Channel()] or "/s "))
     else
-        local k = item.lines and #ns.LinesFor(item) or 0
+        local k = item.lines and #ns.PoolFor(item) or 0
         preview:SetText(string.format("%s: %d line%s", item.name or "?", k, k == 1 and "" or "s"))
     end
-    center.label:SetText(ring and (ns.Rings()[ring].name .. "\n|cffaaaaaaback|r") or "Chat wheel\n|cffaaaaaaclose|r")
+    if ring then
+        fitText(center.label, ns.Rings()[ring].name or "?", HUB - 36, HUB / 2)
+    else
+        center.label:SetText("")
+    end
 end
 
 local function bindKeys()
@@ -476,7 +627,7 @@ end
 function ns.Point(dx, dy, dead)
     local len = math.sqrt(dx * dx + dy * dy)
     if len < (dead or 0) then return end
-    local n = math.min(#items(), MAX)
+    local n = math.min(#items(), cap())
     if n < 1 then return end
     local step = 2 * math.pi / n
     local from_top = (math.pi / 2 - math.atan2(dy, dx)) % (2 * math.pi)  -- clockwise
@@ -493,7 +644,7 @@ wheel:SetScript("OnUpdate", function()
     local cx, cy = disc:GetCenter()
     if not cx then return end
     local s = wheel:GetEffectiveScale() or 1
-    ns.Point(x / s - cx, y / s - cy, 40)
+    ns.Point(x / s - cx, y / s - cy, 40 * K)
 end)
 
 -- WoW's own gamepad mode: the right stick points (any stick but movement, names vary).
@@ -527,10 +678,21 @@ end)
 
 function ns.IsOpen() return wheel:IsShown() end
 
+-- The scale to open at: the player's (/fcw scale) but never so big that the wheel and its text
+-- take more than EDGE of the screen's height or width.
+function ns.FitScale(want)
+    local scale = want or 1
+    local h = UIParent and UIParent.GetHeight and UIParent:GetHeight()
+    local w = UIParent and UIParent.GetWidth and UIParent:GetWidth()
+    if type(h) == "number" and h > 0 then scale = math.min(scale, EDGE * h / (DISC + BELOW)) end
+    if type(w) == "number" and w > 0 then scale = math.min(scale, EDGE * w / DISC) end
+    return math.max(scale, 0.2)
+end
+
 function ns.Open()
     if not db then return end
     ring, sel = nil, 1
-    wheel:SetScale(db.profile.scale or 1)
+    wheel:SetScale(ns.FitScale(db.profile.scale or 1))
     wheel:ClearAllPoints()
     if db.profile.at == "cursor" and GetCursorPosition then
         local x, y = GetCursorPosition()
@@ -563,8 +725,10 @@ function ns.Pick(i)
     local item = list[i]
     if not item then return end
     if ring then
+        local line = item
+        if item.random then line = ns.RandomLine(ns.Rings()[ring]) end
         ns.Close()
-        ns.Say(item)
+        if line then ns.Say(line) end
     elseif item.talk then
         ns.Close()
         ns.Talk()
@@ -586,7 +750,7 @@ function ns.Back()
 end
 
 function ns.Key(action)
-    local n = math.min(#items(), MAX)
+    local n = math.min(#items(), cap())
     if action == "NEXT" then
         ns.Select(sel % math.max(n, 1) + 1)
     elseif action == "PREV" then
@@ -630,20 +794,21 @@ local function list()
         if r.talk then
             say(string.format("%d. %s (opens chat on the right channel)", i, r.name))
         else
-            say(string.format("%d. %s", i, r.name or "?"))
+            say(string.format("%d. %s (%d lines, %d favourites; * marks a favourite)", i, r.name or "?",
+                #(r.lines or {}), #ns.FavsFor(r)))
             for j, line in ipairs(r.lines or {}) do
                 local extra = (line.chan and (" [" .. string.lower(line.chan) .. "]") or "")
                     .. (line.emote and (" /" .. string.lower(line.emote)) or "")
                     .. (wanted(line.race) and (" [" .. table.concat(line.race, "/") .. "]") or "")
                     .. (wanted(line.class) and (" [" .. table.concat(line.class, "/") .. "]") or "")
-                print(string.format("   %d.%d %s%s", i, j, line.text or "", extra))
+                print(string.format("  %s %d.%d %s%s", line.fav and "*" or " ", i, j, line.text or "", extra))
             end
         end
     end
 end
 
 local HELP = "/fcw opens the wheel; /fcw edit edits the lines. Also: list, add <ring> <text> (end with /wave for an emote, "
-    .. "start with ! to yell), del <ring> <line>, name <ring> <name>, newring <name>, delring <ring>, "
+    .. "start with ! to yell), del <ring> <line>, fav <ring> <line> (on or off the wheel), name <ring> <name>, newring <name>, delring <ring>, "
     .. "defaults, channel auto|say|yell|party|raid|instance_chat|battleground|guild, "
     .. "at cursor|center, send auto|chat, art blizzard|forge, scale <0.5-2>, char, account, reset, debug"
 
@@ -672,9 +837,9 @@ SlashCmdList.FORGECHATWHEEL = function(input)
         end
         local r = editable()[idx]
         r.lines = r.lines or {}
-        if #r.lines >= MAX_LINES then say(r.name .. " is full (" .. MAX_LINES .. " lines)"); return end
+        if #r.lines >= LINE_LIMIT then say(r.name .. " is full (" .. LINE_LIMIT .. " lines)"); return end
         table.insert(r.lines, line)
-        say(string.format("added %d.%d to %s", idx, #r.lines, r.name))
+        say(string.format("added %d.%d to %s (not a favourite yet: /fcw fav %d %d)", idx, #r.lines, r.name, idx, #r.lines))
     elseif cmd == "del" then
         local idx, rest = ringArg(arg)
         local j = tonumber(rest)
@@ -685,6 +850,19 @@ SlashCmdList.FORGECHATWHEEL = function(input)
         end
         local gone = table.remove(editable()[idx].lines, j)
         say("removed: " .. (gone.text or ("/" .. string.lower(gone.emote or "?"))))
+    elseif cmd == "fav" then
+        local idx, rest = ringArg(arg)
+        local j = tonumber(rest)
+        local r = idx and ns.Rings()[idx]
+        if not (r and j and r.lines and r.lines[j]) then
+            say("usage: /fcw fav <ring> <line>: puts a line on the wheel, or takes it off (see /fcw list)")
+            return
+        end
+        local line = editable()[idx].lines[j]
+        line.fav = (not line.fav) or nil
+        local favs = #ns.FavsFor(editable()[idx])
+        say(string.format("%s %s (favourites: %d of %d slots)", line.text or ("/" .. string.lower(line.emote or "?")),
+            line.fav and "is now a favourite" or "is no longer a favourite", favs, MAX - 1))
     elseif cmd == "name" then
         local idx, name = ringArg(arg)
         if not idx or name == "" then say("usage: /fcw name <ring> <new name>"); return end
@@ -693,7 +871,7 @@ SlashCmdList.FORGECHATWHEEL = function(input)
     elseif cmd == "newring" then
         if arg == "" then say("usage: /fcw newring <name>"); return end
         local rings = editable()
-        if #rings >= MAX then say("the wheel is full (" .. MAX .. " rings)"); return end
+        if #rings >= MAX_RINGS then say("the wheel is full (" .. MAX_RINGS .. " rings)"); return end
         table.insert(rings, { name = arg, lines = {} })
         say(string.format("added ring %d, %s: /fcw add %d <text>", #rings, arg, #rings))
     elseif cmd == "delring" then
@@ -716,7 +894,7 @@ SlashCmdList.FORGECHATWHEEL = function(input)
         say("scale " .. p.scale)
     elseif cmd == "send" and (arg == "auto" or arg == "chat") then
         p.send = arg
-        say(arg == "chat" and "lines go into the chat box; press Enter (or A) to send"
+        say(arg == "chat" and "lines go into the chat box; press Enter to send"
             or "lines are said straight away (into the chat box if WoW drops them)")
     elseif cmd == "art" and (arg == "blizzard" or arg == "forge") then
         p.art = arg

@@ -73,13 +73,31 @@ def ring_index(ns, name):
     return next(i for i in range(1, len(rings) + 1) if rings[i].name == name)
 
 
+def slot_for(ns, text):
+    """The shown slot whose label is exactly `text` (slot 1 of a line ring is Random, then the favourites)."""
+    for i in range(1, ns.MAX + 1):
+        slot = ns.slots[i]
+        if slot.shown and (slot.label.text == text or slot.label.text.endswith("|r " + text)):  # (yells say "Yell: ...")
+            return slot
+    raise AssertionError(f"no slot says {text!r}")
+
+
+def saved_wheel(lines, ring_name="R"):
+    """A saved ring of `lines` (Lua table source) as the only ring."""
+    return "{ profile = { rings = { { name = '%s', lines = { %s } } } } }" % (ring_name, lines)
+
+
+def favs(n, prefix="fav"):
+    return ", ".join(f"{{ text = '{prefix}{i}', fav = true }}" for i in range(1, n + 1))
+
+
 def test_pick_a_greeting_says_it_with_the_targets_name_and_waves():
     lua, g, ns = load()
     g.target = "Anduin"
     fcw(g)
     assert ns.wheel.shown
     click(ns.slots[ring_index(ns, "Greetings")])
-    click(ns.slots[1])
+    click(slot_for(ns, "Well met, Anduin!"))
     assert dict(last_sent(g)) == {"text": "Well met, Anduin!", "chan": "SAY"}
     assert g.emotes[1] == "WAVE"
     assert not ns.wheel.shown
@@ -110,7 +128,7 @@ def test_a_rally_yells_even_in_a_party():
     g.group.party = True
     fcw(g)
     click(ns.slots[ring_index(ns, "Rallies")])
-    click(ns.slots[1])
+    click(slot_for(ns, "For the Alliance!"))
     assert dict(last_sent(g)) == {"text": "For the Alliance!", "chan": "YELL"}
 
 
@@ -140,10 +158,10 @@ def test_keys_drive_the_wheel_and_are_released_on_close():
     assert o.PADDRIGHT == "NEXT" and o.PAD1 == "PICK"
     key = lambda a: g.ForgeChatWheelKeys.scripts.OnClick(g.ForgeChatWheelKeys, a)  # what a click binding does
     key("NEXT"); key("PREV"); key("PICK")       # into ring 1 (Greetings)
-    assert ns.center.label.text.startswith("Greetings")
+    assert ns.center.label.text == "Greetings"
     key("BACK")                                   # back to the top, ring 1 still selected
-    assert ns.wheel.shown and ns.center.label.text.startswith("Chat wheel")
-    key("2"); key("1")                            # Farewells, first line
+    assert ns.wheel.shown and ns.center.label.text == ""
+    key("2"); key("2")                            # Farewells, its first favourite (slot 1 is Random)
     assert last_sent(g).text.startswith("Safe travels")
     assert not ns.wheel.shown and len(g.overrides) == 0
 
@@ -162,7 +180,7 @@ def test_right_click_and_centre_go_back():
     fcw(g)
     click(ns.slots[1])
     click(ns.slots[2], "RightButton")
-    assert ns.center.label.text.startswith("Chat wheel")
+    assert ns.center.label.text == ""
     click(ns.center)
     assert not ns.wheel.shown
 
@@ -213,7 +231,7 @@ def test_deleting_the_open_ring_doesnt_break_the_wheel():
     fcw(g)
     click(ns.slots[3])
     fcw(g, "delring 3")
-    assert ns.wheel.shown and ns.center.label.text.startswith("Chat wheel")
+    assert ns.wheel.shown and ns.center.label.text == ""
 
 
 @pytest.mark.parametrize("cmd,text,emote", [
@@ -223,7 +241,6 @@ def test_deleting_the_open_ring_doesnt_break_the_wheel():
 ])
 def test_add_parses_emotes_only_after_a_space(cmd, text, emote):
     lua, g, ns = load()
-    fcw(g, "del 1 12")  # the built-in ring is full: make room
     fcw(g, cmd)
     lines = ns.Rings()[1].lines
     line = lines[len(lines)]
@@ -245,14 +262,13 @@ def test_add_del_and_rename_edit_a_saved_copy():
     lua, g, ns = load()
     assert g.ForgeChatWheelDB.profile.rings is False
     built_in = len(ns.LINES[1].lines)
-    fcw(g, "del 1 12")
     fcw(g, "add 1 Oi, %t! /wave")
     fcw(g, "add 1 !Charge!")
     r = g.ForgeChatWheelDB.profile.rings[1]
     n = len(r.lines)
-    assert n == built_in + 1
+    assert n == built_in + 2
     assert r.lines[n - 1].text == "Oi, %t!" and r.lines[n - 1].emote == "WAVE"
-    assert r.lines[n].text == "Charge!" and r.lines[n].chan == "YELL"
+    assert r.lines[n].text == "Charge!" and r.lines[n].chan == "YELL" and r.lines[n].fav is None  # not on the wheel
     assert len(ns.LINES[1].lines) == built_in  # Lines.lua itself untouched
     fcw(g, "del 1 1")
     assert r.lines[1].text != "Well met, %t!"
@@ -268,11 +284,12 @@ def test_saved_lines_win_and_no_defaults_leak_in():
     assert len(ns.Rings()) == 1 and len(ns.Rings()[1].lines) == 1
 
 
-def test_the_wheel_holds_eight_rings_and_a_ring_keeps_fourteen_lines():
+def test_the_wheel_holds_eight_rings_and_a_ring_keeps_two_hundred_lines():
     lua, g, ns = load()
-    for i in range(10):
+    assert not hasattr(ns, "MAX_LINES") or ns.MAX_LINES is None  # the old 14-line cap is gone
+    for i in range(200 - len(ns.LINES[6].lines) + 5):
         fcw(g, f"add 6 line {i}")
-    assert len(ns.Rings()[6].lines) == 14
+    assert len(ns.Rings()[6].lines) == ns.LINE_LIMIT == 200
     assert "full" in g.printed[len(g.printed)]
     fcw(g, "newring Extra")  # the built-in wheel already has 8
     assert len(ns.Rings()) == 8
@@ -289,8 +306,11 @@ CLASSES = {"WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "DEATHKNIGHT", "SH
            "MONK", "DRUID", "DEMONHUNTER", "EVOKER"}
 
 
-def test_built_in_lines_fit_the_wheel():
-    """8 everywhere: 8 rings, and 8 lines for everyone in each; race/class lines come on top."""
+MY_RACES = ["Dwarf", "Gnome", "Human", "NightElf"]
+MY_CLASSES = ["PALADIN", "MAGE", "WARLOCK", "WARRIOR", "HUNTER"]
+
+
+def test_built_in_lines_are_big_lists_with_favourites():
     lua, g, ns = load()
     rings = ns.LINES
     assert len(rings) == 8
@@ -300,15 +320,25 @@ def test_built_in_lines_fit_the_wheel():
         if r.talk:
             continue
         lines = [r.lines[j] for j in range(1, len(r.lines) + 1)]
-        everyone = [l for l in lines if l["race"] is None and l["class"] is None]
-        assert len(everyone) == 8, r.name
-        assert 2 <= len(lines) - len(everyone) <= 4, r.name  # a few personal lines per ring
-        assert len(lines) <= ns.MAX_LINES
+        assert 24 <= len(lines) <= 30, r.name
+        assert len({l.text for l in lines}) == len(lines), r.name  # no repeats
         for l in lines:
             assert l.text or l.emote
             for key, known in (("race", RACES), ("class", CLASSES)):
                 if l[key] is not None:
                     assert l[key][1] and {l[key][k] for k in range(1, len(l[key]) + 1)} <= known, (r.name, l.text)
+        for race in MY_RACES:
+            assert sum(1 for l in lines if l.race and race in l.race.values()) >= 2, (r.name, race)
+        for cls in MY_CLASSES:
+            assert sum(1 for l in lines if l["class"] and cls in l["class"].values()) >= 1, (r.name, cls)
+        generic = [l for l in lines if l.race is None and l["class"] is None]
+        assert len(generic) >= 14 and sum(1 for l in generic if l.fav) == 7, r.name
+        # Any one of Brandon's characters (and a stranger) sees 7-10 favourites and fits the wheel.
+        for race, cls in [(r_, c_) for r_ in MY_RACES for c_ in MY_CLASSES] + [("Draenei", "SHAMAN")]:
+            g.myrace, g.myclass = race, cls
+            assert 7 <= len(ns.FavsFor(r)) <= 10, (r.name, race, cls)
+            assert len(ns.LinesFor(r)) == 1 + len(ns.FavsFor(r)) <= ns.MAX
+            assert len(ns.PoolFor(r)) >= 15
 
 
 def test_alliance_flag_waving_is_rare():
@@ -326,7 +356,6 @@ def test_settings_account_wide_and_per_character():
     fcw(g, "at center")
     assert g.ForgeChatWheelDB.profile.at == "center"
     fcw(g, "char")
-    fcw(g, "del 1 12")
     fcw(g, "add 1 Only me")
     mine = g.ForgeChatWheelCharDB.profile.rings[1].lines
     assert mine[len(mine)].text == "Only me"
@@ -445,10 +474,10 @@ def test_stick_point_and_let_go_picks():
     fcw(g)
     stick(g, 1.0, 0.0)          # right: Thanks (slot 3 of 8)
     stick(g, 0.4, 0.0)          # easing off, not yet let go
-    assert ns.center.label.text.startswith("Chat wheel")
+    assert ns.center.label.text == ""
     stick(g, 0.0, 0.0)          # let go: opens Thanks
-    assert ns.center.label.text.startswith("Thanks")
-    stick(g, 0.0, 1.0)          # up: the first line
+    assert ns.center.label.text == "Thanks"
+    stick(g, 1.0, 1.0)          # up and right: slot 2 of 8, the first favourite (slot 1 is Random)
     stick(g, 0.0, 0.0)
     assert last_sent(g).text.startswith("Thank you") and not ns.wheel.shown
 
@@ -458,7 +487,7 @@ def test_letting_go_without_pointing_does_nothing():
     fcw(g)
     stick(g, 0.3, 0.0)
     stick(g, 0.0, 0.0)
-    assert ns.wheel.shown and ns.center.label.text.startswith("Chat wheel")
+    assert ns.wheel.shown and ns.center.label.text == ""
 
 
 def test_the_highlight_wedge_swings_to_the_selection():
@@ -475,8 +504,10 @@ def test_preview_shows_the_whole_line_and_its_channel():
     lua, g, ns = load()
     g.target = "Anduin"
     fcw(g)
-    assert ns.preview.text == "Greetings: 8 lines"
+    assert ns.preview.text == "Greetings: 15 lines"
     click(ns.slots[1])
+    assert ns.preview.text == "Random: one of 15 lines"
+    ns.Select(2)
     assert ns.preview.text.endswith("Well met, Anduin!  |cffaaaaaa/wave|r")
     assert "/s " in ns.preview.text
 
@@ -486,7 +517,8 @@ def test_art_ships_in_the_zip():
     from wowforge.services import addons
     a = addons.get("ForgeChatWheel", ROOT)
     names = zipfile.ZipFile(io.BytesIO(addons.build_zip(a, ROOT))).namelist()
-    assert {"ForgeChatWheel/Art/disc.tga", "ForgeChatWheel/Art/hub.tga", "ForgeChatWheel/Art/wedge8.tga"} <= set(names)
+    assert {"ForgeChatWheel/Art/disc.tga", "ForgeChatWheel/Art/rim.tga", "ForgeChatWheel/Art/hub.tga"} <= set(names)
+    assert {f"ForgeChatWheel/Art/wedge{n}.tga" for n in range(1, 13)} <= set(names)
 
 
 def test_wedge_art_points_up():
@@ -506,23 +538,57 @@ def texts(lines):
     return [lines[i].text for i in range(1, len(lines) + 1)]
 
 
-def test_a_dwarf_paladin_sees_their_lines_first_then_the_rest_capped_at_eight():
+def test_a_dwarf_paladin_sees_random_then_their_favourites_first_then_the_generic_ones():
     lua, g, ns = load()
     g.myrace, g.myclass = "Dwarf", "PALADIN"
-    shown = texts(ns.LinesFor(1))
-    assert len(shown) == ns.MAX == 8
-    assert shown[:2] == ["Well met, %t! Bless me beard, good to see ye.", "May the Light shine upon our meeting, %t."]
-    assert shown[2] == "Well met, %t!"              # then the generic ones, in their own order
-    assert "Ishnu-alah, %t. Elune watch over you." not in shown  # a Night Elf line
-    assert "Greetings, %t! Please don't touch the gadgets." not in shown
+    shown = ns.LinesFor(1)
+    assert len(shown) == 1 + 2 + 7 and shown[1].random
+    t = texts(shown)[1:]
+    assert t[:2] == ["Well met, %t! Bless me beard, good to see ye.", "May the Light shine upon our meeting, %t."]
+    assert t[2] == "Well met, %t!"                  # then the generic favourites, in their own order
+    assert "Ishnu-alah, %t. Elune watch over you." not in t  # a Night Elf line
+    assert "Greetings, %t! Please don't touch the gadgets." not in t
+    assert "Pull up a stool, %t! The ale's on the house." not in t  # a Dwarf line, but not a favourite
 
 
-def test_unfiltered_lines_match_everyone_and_the_cap_holds():
+def test_only_favourites_make_the_wheel_and_random_is_always_first():
+    lua, g, ns = load(saved_account=saved_wheel("{ text = 'a' }, { text = 'b', fav = true }, { text = 'c' }"))
+    assert texts(ns.LinesFor(1)) == [None, "b"] and ns.LinesFor(1)[1].random
+    fcw(g, "fav 1 1")
+    fcw(g, "fav 1 2")
+    assert texts(ns.LinesFor(1)) == [None, "a"]
+    fcw(g, "fav 1 1")
+    assert len(ns.LinesFor(1)) == 1                  # no favourites: Random alone is still a wheel
+    fcw(g)
+    click(ns.slots[1])
+    assert ns.slots[1].label.text == "Random" and not ns.slots[2].shown
+
+
+def test_the_slot_cap_is_twelve_random_plus_eleven_favourites():
+    lua, g, ns = load(saved_account=saved_wheel(favs(15)))
+    assert ns.MAX == 12
+    shown = ns.LinesFor(1)
+    assert len(shown) == 12 and texts(shown)[1:] == [f"fav{i}" for i in range(1, 12)]
+    fcw(g)
+    click(ns.slots[1])
+    assert ns.slots[12].shown and ns.slots[12].label.text == "fav11"
+    assert ns.wedge.texture.endswith("wedge12")
+
+
+def test_my_race_and_class_favourites_come_before_generic_ones_within_the_cap():
+    mine = ", ".join(f"{{ text = 'mine{i}', class = {{ 'MAGE' }}, fav = true }}" for i in range(1, 4))
+    lua, g, ns = load(saved_account=saved_wheel("%s, %s" % (favs(15), mine)))
+    g.myclass = "MAGE"
+    assert texts(ns.LinesFor(1))[1:5] == ["mine1", "mine2", "mine3", "fav1"] and len(ns.LinesFor(1)) == 12
+
+
+def test_unfiltered_lines_match_everyone_and_favourites_fill_the_wheel():
     lua, g, ns = load()
     g.myrace, g.myclass = "Pandaren", "MONK"         # nothing personal for them
     shown = ns.LinesFor(1)
-    assert len(shown) == 8 and texts(shown)[0] == "Well met, %t!"
-    assert all(shown[i].race is None and shown[i]["class"] is None for i in range(1, 9))
+    assert len(shown) == 8 and shown[1].random and texts(shown)[0] is None
+    assert texts(shown)[1:3] == ["Well met, %t!", "Light be with you, %t."]
+    assert all(shown[i].race is None and shown[i]["class"] is None and shown[i].fav for i in range(2, 9))
 
 
 def test_race_and_class_must_both_fit_and_tokens_ignore_case():
@@ -534,38 +600,87 @@ def test_race_and_class_must_both_fit_and_tokens_ignore_case():
         { text = 'empty filter', race = {} },
     } } } } }""")
     g.myrace, g.myclass = "DarkIronDwarf", "PALADIN"
-    assert texts(ns.LinesFor(1)) == ["race only", "class only", "all", "empty filter"]
+    assert texts(ns.PoolFor(1)) == ["race only", "class only", "all", "empty filter"]
     g.myrace = "Dwarf"
-    assert texts(ns.LinesFor(1)) == ["both", "race only", "class only", "all", "empty filter"]
+    assert texts(ns.PoolFor(1)) == ["both", "race only", "class only", "all", "empty filter"]
     g.myrace, g.myclass = "Human", "WARRIOR"
-    assert texts(ns.LinesFor(1)) == ["all", "empty filter"]
+    assert texts(ns.PoolFor(1)) == ["all", "empty filter"]
 
 
-def test_many_personal_lines_still_cap_at_eight_with_theirs_first():
-    mine = ", ".join(f"{{ text = 'mine{i}', class = {{ 'MAGE' }} }}" for i in range(10))
-    lua, g, ns = load(saved_account="{ profile = { rings = { { name = 'R', lines = { { text = 'all' }, %s } } } } }" % mine)
-    g.myclass = "MAGE"
-    shown = texts(ns.LinesFor(1))
-    assert len(shown) == 8 and shown[0] == "mine0" and "all" not in shown
-
-
-def test_the_wheel_uses_the_filtered_lines_and_picks_the_right_one():
+def test_the_wheel_uses_the_filtered_favourites_and_picks_the_right_one():
     lua, g, ns = load()
     g.myrace, g.myclass = "Gnome", "MAGE"
     fcw(g)
     click(ns.slots[ring_index(ns, "Farewells")])
-    assert ns.slots[1].label.text == "Off in a flash of arcane light. Farewell!"
-    click(ns.slots[1])
+    assert ns.slots[1].label.text == "Random"
+    assert ns.slots[2].label.text == "Must dash, <target>! I left something on the workbench."  # race first
+    assert ns.slots[3].label.text == "Off in a flash of arcane light. Farewell!"              # then class
+    click(ns.slots[3])
     assert last_sent(g).text == "Off in a flash of arcane light. Farewell!"
     assert not ns.wheel.shown
 
 
 def test_a_ring_with_only_other_peoples_lines_has_nothing_to_open():
-    lua, g, ns = load(saved_account="{ profile = { rings = { { name = 'R', lines = { { text = 'x', class = { 'MAGE' } } } } } } }")
+    lua, g, ns = load(saved_account="{ profile = { rings = { { name = 'R', lines = { { text = 'x', class = { 'MAGE' }, fav = true } } } } } }")
     fcw(g)
     click(ns.slots[1])
-    assert ns.center.label.text.startswith("Chat wheel")  # still the top ring
+    assert ns.center.label.text == ""  # still the top ring
     assert any("no lines yet" in line for line in g.printed.values())
+
+
+# ---------------------------------------------------------------- Random
+
+def draws(ns, ring, n):
+    return [ns.RandomLine(ns.Rings()[ring]).text for _ in range(n)]
+
+
+def test_random_draws_from_the_whole_filtered_list_never_twice_in_a_row():
+    lua, g, ns = load()
+    g.myrace, g.myclass = "Gnome", "MAGE"
+    pool = texts(ns.PoolFor(1))
+    assert len(pool) == 15 + 2 + 1
+    got = draws(ns, 1, 600)
+    assert set(got) == set(pool)                                  # favourites or not, all of them come up
+    assert any(not l.fav for l in [ns.PoolFor(1)[i] for i in range(1, len(pool) + 1)] if l.text in got)
+    assert all(a != b for a, b in zip(got, got[1:]))              # never the same line twice running
+    assert "Ishnu-alah, %t. Elune watch over you." not in got     # filtered: not a Night Elf
+    assert "Pull up a stool, %t! The ale's on the house." not in got
+
+
+def test_random_with_one_line_just_repeats_it():
+    lua, g, ns = load(saved_account=saved_wheel("{ text = 'only' }"))
+    assert draws(ns, 1, 5) == ["only"] * 5
+    lua, g, ns = load(saved_account=saved_wheel("{ text = 'x', class = { 'MAGE' } }"))
+    assert ns.RandomLine(ns.Rings()[1]) is None
+
+
+def test_picking_random_says_a_line_through_ns_say():
+    lua, g, ns = load()
+    g.group.party = True
+    fcw(g)
+    click(ns.slots[ring_index(ns, "Thanks")])
+    assert ns.preview.text == "Random: one of 15 lines"
+    click(ns.slots[1])
+    assert not ns.wheel.shown and len(g.sent) == 1
+    assert last_sent(g).chan == "PARTY"                           # the same channel logic as any line
+    assert last_sent(g).text in [t.replace("%t", "friend") for t in texts(ns.PoolFor(3))]
+
+
+def test_random_falls_back_to_the_chat_box_like_any_line():
+    lua, g, ns = load()
+    g.echo = False
+    fcw(g)
+    click(ns.slots[1]); click(ns.slots[1])
+    g.runtimers()
+    assert g.opened[1].startswith("/s ") and len(g.opened) == 1
+
+
+def test_the_one_key_picks_random():
+    lua, g, ns = load()
+    fcw(g)
+    key = lambda a: g.ForgeChatWheelKeys.scripts.OnClick(g.ForgeChatWheelKeys, a)
+    key("1"); key("1")
+    assert len(g.sent) == 1
 
 
 def test_list_marks_filtered_lines():
@@ -574,11 +689,26 @@ def test_list_marks_filtered_lines():
     out = "\n".join(str(v) for v in g.printed.values())
     assert "[Dwarf/DarkIronDwarf]" in out and "[PALADIN]" in out
     assert "1.1 Well met, %t! /wave" in out and "1.1 Well met, %t! /wave [" not in out
+    assert "* 1.1 Well met, %t! /wave" in out and "* 1.3 Hail and well met" not in out and "1.3 Hail and well met" in out  # * marks favourites
+
+
+def test_fcw_fav_toggles_a_line_on_and_off_the_wheel():
+    lua, g, ns = load()
+    n = len(ns.LinesFor(1))
+    fcw(g, "fav 1 3")                                     # Hail and well met: not a favourite
+    assert ns.Rings()[1].lines[3].fav is True and len(ns.LinesFor(1)) == n + 1
+    assert "favourite" in g.printed[len(g.printed)] and "slots" in g.printed[len(g.printed)]
+    assert ns.LINES[1].lines[3].fav is None               # Lines.lua untouched
+    fcw(g, "fav 1 3")
+    assert ns.Rings()[1].lines[3].fav is None and len(ns.LinesFor(1)) == n
+    fcw(g, "fav 1 99")
+    assert "usage" in g.printed[len(g.printed)]
+    fcw(g, "fav 99 1")
+    assert "usage" in g.printed[len(g.printed)]
 
 
 def test_add_is_for_everyone_by_default():
     lua, g, ns = load()
-    fcw(g, "del 1 12")
     fcw(g, "add 1 Hello there")
     lines = ns.Rings()[1].lines
     assert lines[len(lines)].race is None and lines[len(lines)]["class"] is None
@@ -619,7 +749,7 @@ def test_forge_art_hides_every_blizzard_texture():
     assert not ns.center.badge.icon.shown
     assert ns.preview.text  # still works
     click(ns.slots[1])
-    assert ns.slots[1].label.text == "Well met, <target>!"
+    assert ns.slots[2].label.text == "Well met, <target>!"
 
 
 def test_a_texture_the_client_cant_load_is_hidden_not_a_green_square():
@@ -645,6 +775,238 @@ def test_the_art_is_warm_not_blue():
     b, gr, r, a = data[18 + 4 * (size * size // 2 + size // 4): 18 + 4 * (size * size // 2 + size // 4) + 4]
     assert a > 0 and b <= r + 4                            # (bgra) no blue tint in the glass
     wedge = (ROOT / "ForgeChatWheel" / "Art" / "wedge4.tga").read_bytes()
-    px = 18 + 4 * (int(128 * 0.85) * 128 + 64)
+    wsize = wedge[12] | wedge[13] << 8
+    px = 18 + 4 * (int(wsize * 0.85) * wsize + wsize // 2)
     wb, wg, wr, wa = wedge[px:px + 4]
     assert wa > 100 and wr > wb + 100                      # the highlight is gold
+
+
+# ---------------------------------------------------------------- hub, help text, rings
+
+def test_the_hub_has_no_words_at_the_top_and_just_the_ring_name_inside():
+    lua, g, ns = load()
+    fcw(g)
+    assert ns.center.label.text == "" and "Chat wheel" not in ns.center.label.text
+    assert ns.center.badge.icon.shown and ns.center.badge.icon.texture == "Interface\\Icons\\INV_Letter_15"
+    ns.Select(2)                                              # the hub shows the selected category's icon
+    assert ns.center.badge.icon.texture == "Interface\\Icons\\INV_Misc_Bag_10"
+    click(ns.slots[2])
+    assert ns.center.label.text == "Farewells"               # no "back"
+    src = (ROOT / "ForgeChatWheel" / "ForgeChatWheel.lua").read_text()
+    assert "Chat wheel" not in src.replace("-- ", "#")        # not in any string the wheel shows
+
+
+def test_the_help_text_doesnt_advertise_a_or_b():
+    lua, g, ns = load()
+    assert ns.hint.text == ("Right stick: point and let go   |   Click or tap to pick   |   "
+                            "Right-click: back   |   /fcw edit")
+    assert " A " not in ns.hint.text and " B " not in ns.hint.text
+    fcw(g)
+    assert g.overrides.PAD1 == "PICK" and g.overrides.PAD2 == "BACK"         # the keys still work
+    g.ForgeChatWheelKeys.scripts.OnClick(g.ForgeChatWheelKeys, "BACK")
+    assert not ns.wheel.shown
+    lua, g, ns = load()
+    ns.Say(lua.eval('{ text = "Hi" }'))
+    g.echo = False
+    ns.Say(lua.eval('{ text = "Hi" }'))
+    g.runtimers()
+    assert all("(or A)" not in str(v) and " A " not in str(v) for v in g.printed.values())
+
+
+def test_the_category_ring_keeps_its_eight_slots():
+    many = ", ".join("{ name = 'R%d', lines = { { text = 'x', fav = true } } }" % i for i in range(1, 11))
+    lua, g, ns = load(saved_account="{ profile = { rings = { %s } } }" % many)
+    fcw(g)
+    assert ns.slots[8].shown and not ns.slots[9].shown
+    assert ns.wedge.texture.endswith("wedge8")
+    fcw(g, "newring Extra")
+    assert "full" in g.printed[len(g.printed)] and "8 rings" in g.printed[len(g.printed)]
+
+
+# ---------------------------------------------------------------- art files
+
+def tga_header(path):
+    data = path.read_bytes()
+    assert data[2] == 2 and data[16] == 32                    # uncompressed 32-bit
+    return data[12] | data[13] << 8, data[14] | data[15] << 8, data
+
+
+def alpha_at(data, size, x, row_from_bottom):
+    return data[18 + 4 * (row_from_bottom * size + x) + 3]
+
+
+def rgb_at(data, size, x, row_from_bottom):
+    b, g_, r, a = data[18 + 4 * (row_from_bottom * size + x): 18 + 4 * (row_from_bottom * size + x) + 4]
+    return r, g_, b, a
+
+
+ART_DIR = ROOT / "ForgeChatWheel" / "Art"
+
+
+def test_art_files_are_the_stated_powers_of_two():
+    sizes = {"disc": 256, "rim": 1024, "hub": 256, **{f"wedge{n}": 512 for n in range(1, 13)}}
+    for name, size in sizes.items():
+        w, h, data = tga_header(ART_DIR / f"{name}.tga")
+        assert (w, h) == (size, size), name
+        assert size & (size - 1) == 0
+        assert len(data) == 18 + 4 * size * size
+    assert sorted(p.stem for p in ART_DIR.glob("*.tga")) == sorted(sizes)  # nothing stray (wedge13...)
+
+
+def test_the_rim_is_its_own_mostly_transparent_gold_ring():
+    size, _, data = tga_header(ART_DIR / "rim.tga")
+    mid = size // 2
+    ring_row = mid + int(size / 2 * 0.95)                      # on the ring, straight up from the centre
+    r, g_, b, a = rgb_at(data, size, mid, ring_row)
+    assert a > 240 and r > 150 and r > b + 100                 # solid, warm gold/bronze
+    assert alpha_at(data, size, mid, mid) == 0                 # the middle is empty...
+    assert alpha_at(data, size, mid, mid + int(size / 2 * 0.5)) == 0  # ...and no ring at half radius
+    opaque = sum(1 for y in range(0, size, 4) for x in range(0, size, 4) if alpha_at(data, size, x, y) > 0)
+    assert opaque / (size // 4) ** 2 < 0.12                    # a thin ring, not a disc
+    # antialiased: going outwards the alpha steps through intermediate values, over a couple of pixels
+    col = [alpha_at(data, size, mid, y) for y in range(mid + int(size / 2 * 0.9), size)]
+    steps = [a for a in col if 0 < a < 255]
+    assert 1 <= len(steps) <= 4
+
+
+def test_the_disc_is_only_the_fill_no_rings():
+    size, _, data = tga_header(ART_DIR / "disc.tga")
+    mid = size // 2
+    inner = rgb_at(data, size, mid, mid + int(size / 2 * 0.35))    # where the old middle ring was
+    near = rgb_at(data, size, mid, mid + int(size / 2 * 0.28))
+    far = rgb_at(data, size, mid, mid + int(size / 2 * 0.42))
+    for c in (inner, near, far):
+        assert c[3] > 150 and c[0] < 60 and c[0] <= c[2] + 6       # dark charcoal, not gold, not blue
+    assert abs(inner[0] - near[0]) < 4 and abs(inner[0] - far[0]) < 4
+    assert alpha_at(data, size, mid, size - 1) == 0                # nothing out at the edge: the rim file owns it
+
+
+def test_the_wheel_draws_the_rim_over_the_disc():
+    lua, g, ns = load()
+    fcw(g)
+    textures = [f.texture for f in g.allframes.values() if isinstance(f.texture, str)]
+    assert any(t.endswith("Art\\rim") for t in textures) and any(t.endswith("Art\\disc") for t in textures)
+
+
+# ---------------------------------------------------------------- bigger, never overflowing
+
+def test_the_wheel_is_about_twice_the_old_size():
+    lua, g, ns = load()
+    assert 1.8 * 440 <= ns.DISC <= 2.0 * 440 and 1.8 * 150 <= ns.RADIUS <= 2.0 * 150
+
+
+def test_the_wheel_shrinks_to_fit_small_screens_and_scale_still_multiplies():
+    lua, g, ns = load()
+    total = ns.DISC + ns.BELOW
+    g.UIParent.SetSize(g.UIParent, 2400, 1400)                 # plenty of room
+    fcw(g)
+    assert ns.wheel.scale == pytest.approx(1.0)
+    ns.Close()
+    fcw(g, "scale 0.6")
+    fcw(g)
+    assert ns.wheel.scale == pytest.approx(0.6)                # /fcw scale multiplies
+    ns.Close()
+    for h in (768, 1080):
+        g.UIParent.SetSize(g.UIParent, 1920, h)
+        fcw(g, "scale 2")
+        fcw(g)
+        assert ns.wheel.scale * total <= 0.9 * h + 1e-6        # wheel + preview + hint fit in 90%
+        assert ns.wheel.scale * total >= 0.9 * h - 1e-6        # ...and it's still as big as that allows
+        ns.Close()
+    g.UIParent.SetSize(g.UIParent, 600, 3000)                  # a tall, narrow window: the width limits
+    fcw(g, "scale 2")
+    fcw(g)
+    assert ns.wheel.scale * ns.DISC <= 0.9 * 600 + 1e-6
+
+
+def ring_of(n_favs):
+    return saved_wheel(favs(n_favs))
+
+
+@pytest.mark.parametrize("n", range(1, 13))
+def test_slots_never_overlap_on_any_ring_size(n):
+    lua, g, ns = load(saved_account=ring_of(n - 1))
+    fcw(g)
+    click(ns.slots[1])
+    shown = [ns.slots[i] for i in range(1, ns.MAX + 1) if ns.slots[i].shown]
+    assert len(shown) == n
+    for i, a in enumerate(shown):
+        assert a.w <= ns.SlotWidth(n) + 1e-9 and a.h == ns.SLOT_H
+        for b in shown[i + 1:]:
+            dx = abs(a.point[4] - b.point[4])
+            dy = abs(a.point[5] - b.point[5])
+            assert dx >= a.w or dy >= a.h, (n, a.label.text, b.label.text)
+
+
+def test_the_category_ring_slots_dont_overlap_either():
+    lua, g, ns = load()
+    fcw(g)
+    shown = [ns.slots[i] for i in range(1, 9)]
+    for i, a in enumerate(shown):
+        for b in shown[i + 1:]:
+            assert abs(a.point[4] - b.point[4]) >= a.w or abs(a.point[5] - b.point[5]) >= a.h
+
+
+def test_slot_text_starts_big_and_keeps_the_fonts_outline():
+    lua, g, ns = load()
+    fcw(g)
+    label = ns.slots[1].label
+    assert label.font[2] == 20 and label.font[1] == "Fonts\\FRIZQT__.TTF"       # from GameFontNormal:GetFont()
+    assert ns.preview.font[2] == 16
+
+
+def test_long_slot_text_shrinks_to_fit_the_box():
+    long_line = "Come on, ye overgrown spider. I've pickaxes bigger than you, and I've fought bigger."
+    lua, g, ns = load(saved_account=saved_wheel("{ text = 'Hi', fav = true }, { text = \"%s\", fav = true }, %s" % (long_line, favs(9))))
+    fcw(g)
+    click(ns.slots[1])
+    short, long = ns.slots[2].label, ns.slots[3].label
+    assert short.font[2] == 20                                   # short text: the big size
+    assert 12 <= long.font[2] < 20                               # long text: stepped down
+    assert long.font[2] in (18, 16, 14, 12)
+    box_h = ns.SLOT_H - 8
+    assert long.font[2] == 12 or long.GetStringHeight(long) <= box_h
+    bigger = long.font[2] + 2                                    # one step up would not have fit
+    if long.font[2] > 12:
+        long.SetFont(long, "x", bigger, "")
+        assert long.GetStringHeight(long) > box_h
+
+
+def test_a_long_unbreakable_word_shrinks_until_it_fits_the_width():
+    # 12 slots, so the boxes are narrow; "Extraordinary" is 13 characters = 6.5 x the font size wide.
+    lua, g, ns = load(saved_account=saved_wheel("{ text = 'Extraordinary', fav = true }, %s" % favs(10)))
+    fcw(g)
+    click(ns.slots[1])
+    box_w = ns.SlotWidth(12) - 8
+    assert 13 * 0.5 * 20 > box_w                                 # too wide at 20...
+    label = ns.slots[2].label
+    assert label.font[2] == 18 and 13 * 0.5 * 18 <= box_w        # ...so one step down
+    assert ns.slots[3].label.font[2] == 20                       # short words keep the big size
+
+
+def test_text_that_cannot_fit_stops_at_the_smallest_size_without_error():
+    lua, g, ns = load(saved_account=saved_wheel("{ text = 'Supercalifragilisticexpialidocious', fav = true }, %s" % favs(10)))
+    fcw(g)
+    click(ns.slots[1])
+    assert ns.slots[2].label.font[2] == 12
+
+
+def test_missing_text_apis_dont_break_the_wheel():
+    """An older client may lack GetFont / SetFont / GetStringHeight / GetStringWidth."""
+    lua, g, ns = load()
+    lua.execute("GameFontNormal = nil")
+    fcw(g)
+    click(ns.slots[1])
+    assert ns.slots[2].label.text.startswith("Well met")
+    lua.execute("GameFontNormal = newframe('F'); GameFontNormal.GetFont = function() error('no') end")
+    ns.Select(3)
+    lua.execute("""
+        local fs = ForgeChatWheelFrame:CreateFontString()
+        for _, f in ipairs(allframes) do
+          f.GetStringHeight = function() return nil end
+          f.GetStringWidth = function() return nil end
+          f.SetFont = function() error('nope') end
+        end""")
+    ns.Select(4)
+    ns.Back()
+    assert ns.wheel.shown

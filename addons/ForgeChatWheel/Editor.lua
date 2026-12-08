@@ -1,5 +1,6 @@
--- ForgeChatWheel's in-game editor (/fcw edit): rings on the left, the selected ring's lines on
--- the right. Big buttons for the Ally's touchscreen. Every change goes through ns.Editable()
+-- ForgeChatWheel's in-game editor (/fcw edit): rings on the left, the selected ring's whole list
+-- of lines on the right, a page of 10 at a time. Fav puts a line on the wheel (the wheel's top slot
+-- is always Random). Big buttons for the Ally's touchscreen. Every change goes through ns.Editable()
 -- (the saved copy of Lines.lua) and re-renders the wheel if it's open.
 local ADDON, ns = ...
 
@@ -12,15 +13,18 @@ local PICKED = { 0.42, 0.30, 0.06 }
 local GREY = { 0.55, 0.55, 0.55 }
 local DIALOG_BG = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark"  -- optional, see ns.Blizzard
 
-local SLOTS = ns.MAX or 8          -- rings (the wheel holds 8)
-local ROWS = ns.MAX_LINES or 14    -- lines per ring: the editor shows all of them, the wheel 8
+local SLOTS = ns.MAX_RINGS or 8    -- rings (the wheel holds 8)
+local ROWS = 10                    -- lines per page
+local FAV_SLOTS = (ns.MAX or 12) - 1  -- the wheel's slots for favourites (Random takes the first)
+local LIMIT = ns.LINE_LIMIT or 200 -- lines per ring
 local BTN_H, GAP = 34, 4           -- touch-friendly: every button is at least 32 tall
 local ORDER = { "SAY", "YELL", "EMOTE", "PARTY" }
 local CHAN_LABEL = { SAY = "Say", YELL = "Yell", EMOTE = "Emote", PARTY = "Party" }
 
-local sel = 1  -- the selected ring
+local sel = 1   -- the selected ring
+local page = 1  -- the page of its lines
 
-local function max() return ns.MAX or SLOTS end
+local function max() return SLOTS end
 
 local function paint(tex, c, a)
     if tex.SetColorTexture then tex:SetColorTexture(c[1], c[2], c[3], a)
@@ -75,7 +79,7 @@ end
 
 -- ---------------------------------------------------------------- the panel
 
-local W, H, LEFT_W = 730, 640, 170
+local W, H, LEFT_W = 810, 560, 170
 local panel = CreateFrame("Frame", "ForgeChatWheelEditor", UIParent)
 panel:SetSize(W, H)
 panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
@@ -121,7 +125,7 @@ end
 -- Left column: rings.
 for i = 1, SLOTS do
     local b = button(panel, LEFT_W, BTN_H, "", function()
-        sel = i
+        sel, page = i, 1
         refresh()
     end)
     at(b.frame, panel, 12, -44 - (i - 1) * (BTN_H + GAP))
@@ -148,7 +152,7 @@ ed.new = button(panel, half, BTN_H, "New ring", function()
     mutate(function(rs)
         if #rs >= max() then return end
         table.insert(rs, { name = "New ring", lines = {} })
-        sel = #rs
+        sel, page = #rs, 1
     end)
 end)
 at(ed.new.frame, panel, 12, leftY - 2 * (BTN_H + GAP))
@@ -164,14 +168,17 @@ at(ed.delRing.frame, panel, 12 + half + GAP, leftY - 2 * (BTN_H + GAP))
 
 -- Right: the selected ring's lines.
 local RX = 12 + LEFT_W + 14
-local TEXT_W, CHAN_W, EMOTE_W, WHO_W, SMALL_W = 156, 58, 66, 84, 44
+local FAV_W, TEXT_W, CHAN_W, EMOTE_W, WHO_W, SMALL_W = 50, 180, 58, 66, 84, 44
 ed.note = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 ed.note:SetPoint("TOPLEFT", panel, "TOPLEFT", RX, -54)
 ed.note:SetText("")
 
-local function lineAt(j)
-    local r = ns.Rings()[sel]
-    return r, r and r.lines and r.lines[j]
+-- Row j of the page shows line (page - 1) * ROWS + j of the list.
+local function idx(j) return (page - 1) * ROWS + j end
+
+local function lineOf(rs, j)  -- the line row j edits, in the saved rings `rs`
+    local ls = rs[sel] and rs[sel].lines
+    return ls and ls[idx(j)], ls
 end
 
 for j = 1, ROWS do
@@ -180,20 +187,30 @@ for j = 1, ROWS do
     row.frame:SetSize(W - RX - 12, BTN_H)
     at(row.frame, panel, RX, -44 - (j - 1) * (BTN_H + GAP))
 
+    -- Fav: on the wheel or not (plain words: the client's font may lack a star).
+    row.fav = button(row.frame, FAV_W, BTN_H, "Fav", function()
+        mutate(function(rs)
+            local line = lineOf(rs, j)
+            if line then line.fav = (not line.fav) or nil end
+        end)
+    end)
+    at(row.fav.frame, row.frame, 0, 0)
+    local X0 = FAV_W + GAP
+
     row.text = editbox(row.frame, TEXT_W, BTN_H, 255)
-    at(row.text, row.frame, 0, 0)
+    at(row.text, row.frame, X0, 0)
     row.text:SetScript("OnEnterPressed", function(self)
         local text = self:GetText() or ""
         self:ClearFocus()
         mutate(function(rs)
-            local line = rs[sel] and rs[sel].lines and rs[sel].lines[j]
+            local line = lineOf(rs, j)
             if line then line.text = (text ~= "") and text or nil end
         end)
     end)
 
     row.chan = button(row.frame, CHAN_W, BTN_H, "Auto", function()
         mutate(function(rs)
-            local line = rs[sel] and rs[sel].lines and rs[sel].lines[j]
+            local line = lineOf(rs, j)
             if not line then return end
             local at_ = 0
             for i, c in ipairs(ORDER) do
@@ -202,15 +219,15 @@ for j = 1, ROWS do
             line.chan = ORDER[at_ + 1]  -- past Party: nil = Auto
         end)
     end)
-    at(row.chan.frame, row.frame, TEXT_W + GAP, 0)
+    at(row.chan.frame, row.frame, X0 + TEXT_W + GAP, 0)
 
     row.emote = editbox(row.frame, EMOTE_W, BTN_H, 16)
-    at(row.emote, row.frame, TEXT_W + CHAN_W + 2 * GAP, 0)
+    at(row.emote, row.frame, X0 + TEXT_W + CHAN_W + 2 * GAP, 0)
     row.emote:SetScript("OnEnterPressed", function(self)
         local text = string.gsub(self:GetText() or "", "%s", "")
         self:ClearFocus()
         mutate(function(rs)
-            local line = rs[sel] and rs[sel].lines and rs[sel].lines[j]
+            local line = lineOf(rs, j)
             if line then line.emote = (text ~= "") and string.upper(text) or nil end
         end)
     end)
@@ -222,7 +239,7 @@ for j = 1, ROWS do
     -- Who sees the line: Everyone -> this character's race -> its class -> Everyone.
     row.who = button(row.frame, WHO_W, BTN_H, "Everyone", function()
         mutate(function(rs)
-            local line = rs[sel] and rs[sel].lines and rs[sel].lines[j]
+            local line = lineOf(rs, j)
             if not line then return end
             local race, class = ns.Me()
             if not (line.race or line.class) then
@@ -235,27 +252,29 @@ for j = 1, ROWS do
             end
         end)
     end)
-    at(row.who.frame, row.frame, TEXT_W + CHAN_W + EMOTE_W + 3 * GAP, 0)
+    at(row.who.frame, row.frame, X0 + TEXT_W + CHAN_W + EMOTE_W + 3 * GAP, 0)
 
-    local x = TEXT_W + CHAN_W + EMOTE_W + WHO_W + 4 * GAP
+    local x = X0 + TEXT_W + CHAN_W + EMOTE_W + WHO_W + 4 * GAP
     row.up = button(row.frame, SMALL_W, BTN_H, "Up", function()
         mutate(function(rs)
-            local ls = rs[sel] and rs[sel].lines
-            if ls and j > 1 and ls[j] then ls[j - 1], ls[j] = ls[j], ls[j - 1] end
+            local _, ls = lineOf(rs, j)
+            local i = idx(j)
+            if ls and i > 1 and ls[i] then ls[i - 1], ls[i] = ls[i], ls[i - 1] end
         end)
     end)
     at(row.up.frame, row.frame, x, 0)
     row.down = button(row.frame, SMALL_W, BTN_H, "Down", function()
         mutate(function(rs)
-            local ls = rs[sel] and rs[sel].lines
-            if ls and ls[j + 1] then ls[j + 1], ls[j] = ls[j], ls[j + 1] end
+            local _, ls = lineOf(rs, j)
+            local i = idx(j)
+            if ls and ls[i + 1] then ls[i + 1], ls[i] = ls[i], ls[i + 1] end
         end)
     end)
     at(row.down.frame, row.frame, x + SMALL_W + GAP, 0)
     row.remove = button(row.frame, SMALL_W, BTN_H, "X", function()
         mutate(function(rs)
-            local ls = rs[sel] and rs[sel].lines
-            if ls and ls[j] then table.remove(ls, j) end
+            local _, ls = lineOf(rs, j)
+            if ls and ls[idx(j)] then table.remove(ls, idx(j)) end
         end)
     end)
     at(row.remove.frame, row.frame, x + 2 * (SMALL_W + GAP), 0)
@@ -267,23 +286,37 @@ ed.add = button(panel, LEFT_W, BTN_H, "Add line", function()
         local r = rs[sel]
         if not r or r.talk then return end
         r.lines = r.lines or {}
-        if #r.lines >= ROWS then return end
-        table.insert(r.lines, { text = "New line" })
+        if #r.lines >= LIMIT then return end
+        table.insert(r.lines, { text = "New line" })  -- on the list, not the wheel: tap Fav for that
+        page = math.ceil(#r.lines / ROWS)             -- and show it
     end)
 end)
 at(ed.add.frame, panel, 12, leftY - 3 * (BTN_H + GAP))  -- under Delete ring
+
+-- Under the rows: paging, and how full the wheel is.
+local PAGER_Y = -44 - ROWS * (BTN_H + GAP) - 2
+ed.prev = button(panel, 90, BTN_H, "< Prev", function() page = page - 1; refresh() end)
+at(ed.prev.frame, panel, RX, PAGER_Y)
+ed.pageText = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+ed.pageText:SetPoint("LEFT", ed.prev.frame, "RIGHT", 10, 0)
+ed.pageText:SetWidth(110)
+ed.pageText:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+ed.next = button(panel, 90, BTN_H, "Next >", function() page = page + 1; refresh() end)
+at(ed.next.frame, panel, RX + 90 + 130, PAGER_Y)
+ed.favs = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+ed.favs:SetPoint("TOPLEFT", panel, "TOPLEFT", RX, PAGER_Y - BTN_H - 8)
 
 local hint = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 hint:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 244, 12)  -- between Restore and Close
 hint:SetWidth(W - 244 - 120 - 24)
 hint:SetJustifyH("LEFT")
 hint:SetText("Press Enter in a box to save it.  %t = your target's name.  Emote: WAVE, BOW...  "
-    .. "Who: Everyone, then your race, then your class. The wheel shows 8 lines: yours first.")
+    .. "Who: Everyone, then your race, then your class. The wheel shows Random, then your favourites.")
 
 -- Bottom bar.
 ed.restore = button(panel, 220, BTN_H, "Restore built-in lines", function()
     if ns.db then ns.db.profile.rings = false end
-    sel = 1
+    sel, page = 1, 1
     refresh()
     if ns.IsOpen and ns.IsOpen() then ns.Render() end
 end)
@@ -331,15 +364,23 @@ function refresh()
     enable(ed.delRing, r ~= nil)
 
     local lines = (r and not r.talk and r.lines) or {}
+    local pages = math.max(1, math.ceil(#lines / ROWS))
+    if page > pages then page = pages end
+    if page < 1 then page = 1 end
     for j = 1, ROWS do
-        local row, line = ed.rows[j], lines[j]
+        local i = idx(j)
+        local row, line = ed.rows[j], lines[i]
         if line then
+            row.fav.label:SetText(line.fav and "Fav" or "-")
+            paint(row.fav.bg, line.fav and PICKED or BUTTON, 1)
+            local fc = line.fav and GOLD or GREY
+            row.fav.label:SetTextColor(fc[1], fc[2], fc[3])
             row.text:SetText(line.text or "")
             row.chan.label:SetText(line.chan and (CHAN_LABEL[string.upper(line.chan)] or line.chan) or "Auto")
             row.emote:SetText(line.emote and string.upper(line.emote) or "")
             row.who.label:SetText(whoText(line))
-            enable(row.up, j > 1)
-            enable(row.down, j < #lines)
+            enable(row.up, i > 1)
+            enable(row.down, i < #lines)
             row.frame:Show()
         else
             row.frame:Hide()
@@ -352,7 +393,18 @@ function refresh()
     else
         ed.note:SetText("")
     end
-    enable(ed.add, r ~= nil and not r.talk and #lines < ROWS)
+    enable(ed.add, r ~= nil and not r.talk and #lines < LIMIT)
+    enable(ed.prev, page > 1)
+    enable(ed.next, page < pages)
+    if r and not r.talk then
+        ed.pageText:SetText(string.format("page %d/%d", page, pages))
+        local favs = #ns.FavsFor(r)  -- the ones that fit this character: what the wheel can show
+        ed.favs:SetText(string.format("%d lines.  Favourites: %d of %d slots%s", #lines, favs, FAV_SLOTS,
+            favs > FAV_SLOTS and " (the extras don't show)" or ""))
+    else
+        ed.pageText:SetText("")
+        ed.favs:SetText("")
+    end
 end
 
 function ns.OpenEditor()
