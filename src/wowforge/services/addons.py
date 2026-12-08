@@ -85,6 +85,12 @@ def check(addon: Addon, root: Path = ROOT) -> list[str]:
     return problems
 
 
+def art_files(addon: Addon, root: Path = ROOT) -> list[Path]:
+    """Textures in addons/<Name>/Art/ (TGA/BLP): not in the .toc, loaded by path."""
+    art = root / addon.name / "Art"
+    return sorted(p for p in art.rglob("*") if p.suffix.lower() in (".tga", ".blp")) if art.is_dir() else []
+
+
 def build_zip(addon: Addon, root: Path = ROOT) -> bytes:
     problems = check(addon, root)
     if problems:
@@ -97,4 +103,6 @@ def build_zip(addon: Addon, root: Path = ROOT) -> bytes:
         for extra in EXTRAS:  # files WoW loads by name without a .toc entry
             if (root / addon.name / extra).is_file():
                 z.write(root / addon.name / extra, f"{addon.name}/{extra}")
+        for path in art_files(addon, root):  # textures the Lua points at by path
+            z.write(path, f"{addon.name}/{path.relative_to(root / addon.name).as_posix()}")
     return buf.getvalue()

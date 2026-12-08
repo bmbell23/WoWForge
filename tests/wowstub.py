@@ -40,11 +40,15 @@ function Frame:SetScript(name, fn) self.scripts[name] = fn end
 function Frame:HookScript(name, fn) self.hooks[name] = self.hooks[name] or {}; table.insert(self.hooks[name], fn) end
 function Frame:RegisterEvent(e) self.events[e] = true end
 function Frame:SetText(s) self.text = s end
+function Frame:GetText() return rawget(self, "text") or "" end   -- EditBox / FontString
 function Frame:SetTextColor(r, g, b) self.color = { r, g, b } end
 function Frame:CreateFontString() return newframe() end
 function Frame:CreateTexture() return newframe() end
 function Frame:SetColorTexture(r, g, b, a) self.color = { r, g, b, a } end
 function Frame:SetScale(s) self.scale = s end
+function Frame:SetRotation(r) self.rotation = r end
+function Frame:SetTexture(t) self.texture = t end
+function Frame:GetCenter() return 400, 300 end
 function Frame:SetAlpha(a) self.alpha = a end
 function Frame:ClearAllPoints() self.point = nil end
 function Frame:SetPoint(p, rel, rp, x, y) self.point = { p, rel, rp, x, y } end

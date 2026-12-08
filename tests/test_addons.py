@@ -220,6 +220,7 @@ def test_every_addon_checks_clean_and_zips_as_one_folder():
         want = [f"{a.name}/{a.name}.toc"] + [f"{a.name}/{f.replace(chr(92), '/')}" for f in a.files]
         if (ROOT / a.name / "Bindings.xml").is_file():
             want.append(f"{a.name}/Bindings.xml")
+        want += [f"{a.name}/Art/{p.name}" for p in addons.art_files(a, ROOT)]
         assert names == want
         assert all(n.startswith(a.name + "/") for n in names)
 

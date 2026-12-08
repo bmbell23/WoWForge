@@ -32,7 +32,10 @@ BINDING_NAME_FORGECHATWHEEL_TOGGLE = "ForgeChatWheel: open / close the chat whee
 local BLUE = { 0.00, 0.44, 0.87 }
 local GOLD = { 1.00, 0.82, 0.00 }
 local DARK = { 0.05, 0.07, 0.12 }
-local MAX, RADIUS, SLOT_W, SLOT_H = 8, 140, 170, 30
+local MAX, RADIUS, SLOT_W, SLOT_H = 8, 150, 124, 46
+local DISC = 2 * RADIUS + 140                    -- the wheel art's size on screen
+local ART = "Interface\\AddOns\\ForgeChatWheel\\Art\\"  -- made by scripts/make_wheel_art.py
+ns.MAX = MAX
 
 -- Keys while the wheel is open. Unknown names (e.g. PAD* on a client without gamepad
 -- support) are skipped.
@@ -75,6 +78,7 @@ local function editable()
     if type(db.profile.rings) ~= "table" then db.profile.rings = copy(ns.LINES) end
     return db.profile.rings
 end
+ns.Editable = editable
 
 -- ---------------------------------------------------------------- what gets said, where
 
@@ -190,7 +194,7 @@ end
 -- ---------------------------------------------------------------- the wheel
 
 local wheel = CreateFrame("Frame", "ForgeChatWheelFrame", UIParent)
-wheel:SetSize(2 * RADIUS + SLOT_W, 2 * RADIUS + SLOT_H * 2)
+wheel:SetSize(DISC, DISC + 60)
 wheel:SetFrameStrata("DIALOG")
 wheel:SetClampedToScreen(true)
 wheel:Hide()
@@ -211,15 +215,40 @@ local function newSlot(parent, w, h)
     b.bg:SetAllPoints(b)
     b.label = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     b.label:SetPoint("CENTER", b, "CENTER", 0, 0)
-    b.label:SetSize(w - 10, h)
-    if b.label.SetWordWrap then b.label:SetWordWrap(false) end  -- long lines trail off, not spill
+    b.label:SetSize(w - 6, h)
+    if b.label.SetShadowOffset then b.label:SetShadowOffset(1, -1) end
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     return b
 end
 
-local center = newSlot(wheel, 120, 44)
-center:SetPoint("CENTER", wheel, "CENTER", 0, 0)
+-- The art: a navy disc with a gold rim, a highlight wedge that swings to the selected slot
+-- (Texture:SetRotation; without it the slot itself lights up), and a hub in the middle.
+local disc = wheel:CreateTexture(nil, "BACKGROUND")
+disc:SetTexture(ART .. "disc")
+disc:SetSize(DISC, DISC)
+disc:SetPoint("CENTER", wheel, "CENTER", 0, 30)
+local wedge = wheel:CreateTexture(nil, "BORDER")
+wedge:SetSize(DISC, DISC)
+wedge:SetPoint("CENTER", disc, "CENTER", 0, 0)
+local canSpin = wedge.SetRotation ~= nil
+ns.wedge = wedge
+
+local center = newSlot(wheel, 116, 116)
+center:SetPoint("CENTER", disc, "CENTER", 0, 0)
+center.hub = center:CreateTexture(nil, "ARTWORK")
+center.hub:SetTexture(ART .. "hub")
+center.hub:SetAllPoints(center)
 ns.center = center
+
+-- Under the disc: the whole selected line (the slots only have room for the start of it),
+-- and how to drive the wheel.
+local preview = wheel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+preview:SetPoint("TOP", disc, "BOTTOM", 0, -2)
+preview:SetWidth(DISC + 80)
+ns.preview = preview
+local hint = wheel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+hint:SetPoint("TOP", preview, "BOTTOM", 0, -4)
+hint:SetText("Stick: point and let go  |  A pick  |  B back  |  /fcw edit")
 
 local slots = {}
 ns.slots = slots
@@ -269,18 +298,37 @@ function ns.Render()
         if i <= n then
             local angle = math.pi / 2 - (i - 1) * 2 * math.pi / n  -- clockwise from the top
             b:ClearAllPoints()
-            b:SetPoint("CENTER", wheel, "CENTER", RADIUS * math.cos(angle), RADIUS * math.sin(angle))
+            b:SetPoint("CENTER", disc, "CENTER", RADIUS * math.cos(angle), RADIUS * math.sin(angle))
             b.label:SetText(label(list[i]))
             local on = i == sel
-            paint(b.bg, on and BLUE or DARK, on and 0.95 or 0.8)
+            if on and canSpin then
+                wedge:SetTexture(ART .. "wedge" .. n)
+                wedge:SetRotation(angle - math.pi / 2)
+            end
+            -- With the spinning wedge the slots stay clear; without it they light up.
+            paint(b.bg, on and BLUE or DARK, canSpin and 0 or (on and 0.95 or 0.6))
             b.label:SetTextColor(on and GOLD[1] or 1, on and GOLD[2] or 1, on and GOLD[3] or 1)
             b:Show()
         else
             b:Hide()
         end
     end
-    paint(center.bg, DARK, 0.9)
+    paint(center.bg, DARK, 0)
+    wedge:SetShown(canSpin and n > 0)
     center.label:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+    local item = list[sel]
+    if not item then
+        preview:SetText(ring and "No lines yet: /fcw edit" or "")
+    elseif ring then
+        local chan = ns.Channel(item)
+        preview:SetText("|cffaaaaaa" .. (SLASH[chan] or chan) .. "|r" .. ns.Fill(item.text, true)
+            .. (item.emote and ("  |cffaaaaaa/" .. string.lower(item.emote) .. "|r") or ""))
+    elseif item.talk then
+        preview:SetText("Opens the chat box on " .. (SLASH[ns.Channel()] or "/s "))
+    else
+        local k = item.lines and #item.lines or 0
+        preview:SetText(string.format("%s: %d line%s", item.name or "?", k, k == 1 and "" or "s"))
+    end
     center.label:SetText(ring and (ns.Rings()[ring].name .. "\n|cffaaaaaaback|r") or "Chat wheel\n|cffaaaaaaclose|r")
 end
 
@@ -315,20 +363,31 @@ wheel:SetScript("OnUpdate", function()
     local x, y = GetCursorPosition()
     if x == lastX and y == lastY then return end  -- only when the cursor moves: keys still work
     lastX, lastY = x, y
-    local cx, cy = wheel:GetCenter()
+    local cx, cy = disc:GetCenter()
     if not cx then return end
     local s = wheel:GetEffectiveScale() or 1
     ns.Point(x / s - cx, y / s - cy, 40)
 end)
 
 -- WoW's own gamepad mode: the right stick points (any stick but movement, names vary).
+-- Like other wheel pickers: push toward a slot, let the stick go, and that's the pick.
 local STICKS = { Right = true, Camera = true, Look = true, Cursor = true }
-local stickSeen
+local PUSH, LETGO = 0.5, 0.25
+local stickSeen, aimed = nil, false
+function ns.Stick(stick, x, y, len)
+    if stick ~= stickSeen then stickSeen = stick; debug("gamepad stick: " .. tostring(stick)) end
+    if not STICKS[stick] then return end
+    len = len or math.sqrt(x * x + y * y)
+    if len > PUSH then
+        ns.Point(x, y, 0)
+        aimed = true
+    elseif aimed and len < LETGO then
+        aimed = false
+        ns.Pick(sel)
+    end
+end
 if wheel.EnableGamePadStick then
-    wheel:SetScript("OnGamePadStick", function(_, stick, x, y, len)
-        if stick ~= stickSeen then stickSeen = stick; debug("gamepad stick: " .. tostring(stick)) end
-        if STICKS[stick] and (len or 0) > 0.5 then ns.Point(x, y, 0) end
-    end)
+    wheel:SetScript("OnGamePadStick", function(_, stick, x, y, len) ns.Stick(stick, x, y, len) end)
 end
 local function useStick(on)
     if wheel.EnableGamePadStick then pcall(wheel.EnableGamePadStick, wheel, on) end
@@ -353,6 +412,7 @@ function ns.Open()
     else
         wheel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     end
+    aimed = false
     ns.Render()
     wheel:Show()
     if GetCursorPosition then lastX, lastY = GetCursorPosition() end  -- opening isn't pointing
@@ -453,7 +513,7 @@ local function list()
     end
 end
 
-local HELP = "/fcw opens the wheel. Also: list, add <ring> <text> (end with /wave for an emote, "
+local HELP = "/fcw opens the wheel; /fcw edit edits the lines. Also: list, add <ring> <text> (end with /wave for an emote, "
     .. "start with ! to yell), del <ring> <line>, name <ring> <name>, newring <name>, delring <ring>, "
     .. "defaults, channel auto|say|yell|party|raid|instance_chat|battleground|guild, "
     .. "at cursor|center, send auto|chat, scale <0.5-2>, char, account, reset, debug"
@@ -470,6 +530,8 @@ SlashCmdList.FORGECHATWHEEL = function(input)
         ns.Open()
     elseif cmd == "close" then
         ns.Close()
+    elseif cmd == "edit" then
+        if ns.OpenEditor then ns.OpenEditor() else say("the editor isn't loaded") end
     elseif cmd == "list" then
         list()
     elseif cmd == "add" then

@@ -307,7 +307,7 @@ def test_keybind_toggles_the_wheel():
 def test_no_stray_globals():
     assert new_globals("ForgeChatWheel", CHAT_API) == {
         "ForgeChatWheelFrame", "ForgeChatWheelKeys", "SLASH_FORGECHATWHEEL1",
-        "BINDING_NAME_FORGECHATWHEEL_TOGGLE",
+        "BINDING_NAME_FORGECHATWHEEL_TOGGLE", "ForgeChatWheelEditor",
     }
 
 
@@ -360,7 +360,7 @@ def test_right_stick_points_at_a_slot():
     assert ns.slots[1].bg.color[3] == pytest.approx(0.87)  # selected = Alliance blue
     f.scripts.OnGamePadStick(f, "Right", 1.0, 0.0, 1.0)   # right
     assert ns.slots[3].bg.color[3] == pytest.approx(0.87)
-    f.scripts.OnGamePadStick(f, "Right", 0.0, -1.0, 0.2)  # barely pushed: ignored
+    f.scripts.OnGamePadStick(f, "Right", 0.0, -0.4, 0.4)  # half pushed: ignored
     assert ns.slots[3].bg.color[3] == pytest.approx(0.87)
     f.scripts.OnGamePadStick(f, "Left", 0.0, -1.0, 1.0)   # the movement stick: ignored
     assert ns.slots[3].bg.color[3] == pytest.approx(0.87)
@@ -387,3 +387,69 @@ def test_moving_the_cursor_points_too():
     g.ForgeChatWheelKeys.scripts.OnClick(g.ForgeChatWheelKeys, "NEXT")  # keys still work after
     f.scripts.OnUpdate(f)
     assert ns.slots[4].bg.color[3] == pytest.approx(0.87)
+
+
+def stick(g, x, y):
+    f = g.ForgeChatWheelFrame
+    f.scripts.OnGamePadStick(f, "Right", x, y, (x * x + y * y) ** 0.5)
+
+
+def test_stick_point_and_let_go_picks():
+    """Brandon: leave the stick on a slot, let go, and that's the pick (no A press)."""
+    lua, g, ns = load()
+    fcw(g)
+    stick(g, 1.0, 0.0)          # right: Thanks (slot 3 of 7)
+    stick(g, 0.4, 0.0)          # easing off, not yet let go
+    assert ns.center.label.text.startswith("Chat wheel")
+    stick(g, 0.0, 0.0)          # let go: opens Thanks
+    assert ns.center.label.text.startswith("Thanks")
+    stick(g, 0.0, 1.0)          # up: the first line
+    stick(g, 0.0, 0.0)
+    assert last_sent(g).text.startswith("Thank you") and not ns.wheel.shown
+
+
+def test_letting_go_without_pointing_does_nothing():
+    lua, g, ns = load()
+    fcw(g)
+    stick(g, 0.3, 0.0)
+    stick(g, 0.0, 0.0)
+    assert ns.wheel.shown and ns.center.label.text.startswith("Chat wheel")
+
+
+def test_the_highlight_wedge_swings_to_the_selection():
+    import math
+    lua, g, ns = load()
+    fcw(g)
+    w = ns.wedge
+    assert w.texture.endswith("wedge7") and w.rotation == pytest.approx(0.0)
+    g.ForgeChatWheelKeys.scripts.OnClick(g.ForgeChatWheelKeys, "NEXT")
+    assert w.rotation == pytest.approx(-2 * math.pi / 7)
+
+
+def test_preview_shows_the_whole_line_and_its_channel():
+    lua, g, ns = load()
+    g.target = "Anduin"
+    fcw(g)
+    assert ns.preview.text == "Greetings: 6 lines"
+    click(ns.slots[1])
+    assert ns.preview.text.endswith("Well met, Anduin!  |cffaaaaaa/wave|r")
+    assert "/s " in ns.preview.text
+
+
+def test_art_ships_in_the_zip():
+    import io, zipfile
+    from wowforge.services import addons
+    a = addons.get("ForgeChatWheel", ROOT)
+    names = zipfile.ZipFile(io.BytesIO(addons.build_zip(a, ROOT))).namelist()
+    assert {"ForgeChatWheel/Art/disc.tga", "ForgeChatWheel/Art/hub.tga", "ForgeChatWheel/Art/wedge8.tga"} <= set(names)
+
+
+def test_wedge_art_points_up():
+    """TGA rows run bottom to top; the wedge must light the top slot before rotation."""
+    data = (ROOT / "ForgeChatWheel" / "Art" / "wedge4.tga").read_bytes()
+    size = data[12] | data[13] << 8
+
+    def alpha(x, row_from_bottom):
+        return data[18 + 4 * (row_from_bottom * size + x) + 3]
+    top, bottom = int(size * 0.85), int(size * 0.15)
+    assert alpha(size // 2, top) > 100 and alpha(size // 2, bottom) == 0
