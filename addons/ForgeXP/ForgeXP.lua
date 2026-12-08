@@ -1,6 +1,7 @@
 -- ForgeXP: XP as a percentage. Blue normally, purple while rested XP is banked.
--- It *is* the XP bar: the text sits on the client's own XP bar, which stays a real
--- (invisible) frame, so moving that bar in the layout/edit mode moves ForgeXP too.
+-- It *is* the XP bar: the text is a child of the client's own XP bar, whose art goes
+-- invisible while the frame stays real. Moving, scaling, hiding or fading that bar
+-- (edit mode, movers, fader addons) does the same to ForgeXP.
 -- Settings are account-wide unless this character opts in with /fxp char.
 local ADDON, ns = ...
 
@@ -8,19 +9,23 @@ local ADDON, ns = ...
 local HOSTS = { "MainStatusTrackingBarContainer", "StatusTrackingBarManager", "MainMenuExpBar" }
 local EXTRAS = { "ExhaustionTick" }  -- bits drawn on top of the bar that also go invisible
 
+-- The client's own XP bar colours (not settings, so old saved values can't pin them).
+local COLORS = {
+    normal = { r = 0.00, g = 0.39, b = 0.88 },  -- Blizzard's XP-bar blue
+    rested = { r = 0.58, g = 0.00, b = 0.55 },  -- Blizzard's XP-bar purple
+}
+ns.COLORS = COLORS
+
 local DEFAULTS = {
     anchor = nil,  -- frame name picked with /fxp frame; nil = first of HOSTS
     scale = 1.0,
     hideBlizzard = true,
     decimals = 2,
-    normal = { r = 0.25, g = 0.63, b = 1.00 },  -- XP blue
-    rested = { r = 0.69, g = 0.33, b = 1.00 },  -- rested purple
 }
 
 local db
 local frame = CreateFrame("Frame", "ForgeXPFrame", UIParent)
 frame:SetSize(120, 22)
-frame:SetFrameStrata("HIGH")
 local text = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 text:SetPoint("CENTER")
 ns.frame, ns.text = frame, text
@@ -45,7 +50,7 @@ function ns.Update()
         return
     end
     local label, c = ns.Format(UnitXP("player"), UnitXPMax("player"), GetXPExhaustion(),
-        db.profile.decimals, db.profile)
+        db.profile.decimals, COLORS)
     if not label then frame:Hide() return end
     text:SetText(label)
     text:SetTextColor(c.r, c.g, c.b)
@@ -62,17 +67,19 @@ function ns.Host()
 end
 
 -- Invisible, not hidden: a hidden bar can't be moved, and it keeps its hover tooltip.
+-- Only the bar's art (its textures and child frames) goes to alpha 0; the bar's own
+-- alpha is left to the client and fader addons, and ForgeXP (a child) inherits it.
 -- An Edit Mode system keeps its selection highlight, so it can still be grabbed.
 local function setVisible(host, on)
     local a = on and 1 or 0
     local selection = rawget(host, "Selection")
-    if selection then
-        for _, child in ipairs({ host:GetChildren() }) do
-            if child ~= selection then child:SetAlpha(a) end
-        end
-        for _, region in ipairs({ host:GetRegions() }) do region:SetAlpha(a) end
-    else
-        host:SetAlpha(a)
+    for _, child in ipairs({ host:GetChildren() }) do
+        if child ~= selection and child ~= frame then child:SetAlpha(a) end
+    end
+    for _, region in ipairs({ host:GetRegions() }) do region:SetAlpha(a) end
+    if host.GetStatusBarTexture then
+        local tex = host:GetStatusBarTexture()
+        if tex then tex:SetAlpha(a) end
     end
     for _, n in ipairs(EXTRAS) do
         if _G[n] then _G[n]:SetAlpha(a) end
@@ -99,8 +106,10 @@ local function applyLayout()
     if InCombatLockdown and InCombatLockdown() then pending = true return end
     pending = false
     local host, name = ns.Host()
+    frame:SetParent(host or UIParent)  -- the bar's alpha, scale and visibility carry to us
     frame:ClearAllPoints()
     if host then
+        frame:SetFrameLevel((host:GetFrameLevel() or 0) + 10)
         frame:SetPoint("CENTER", host, "CENTER", 0, 0)
         setVisible(host, not db.profile.hideBlizzard)
         follow(host, name)

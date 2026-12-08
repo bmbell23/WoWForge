@@ -34,11 +34,16 @@ function Frame:ClearAllPoints() self.point = nil end
 function Frame:SetPoint(p, rel, rp, x, y) self.point = { p, rel, rp, x, y } end
 function Frame:GetName() return self.name end
 function Frame:GetChildren() return unpack(rawget(self, "children") or {}) end
-function Frame:GetRegions() return end
+function Frame:GetRegions() return unpack(rawget(self, "regions") or {}) end
+function Frame:SetParent(p) self.parent = p end
+function Frame:GetFrameLevel() return 1 end
+-- Effective alpha, the way WoW multiplies it down the parent chain.
+function Frame:GetEffectiveAlpha() local p = rawget(self, "parent"); return self.alpha * (p and p:GetEffectiveAlpha() or 1) end
 function newframe(name) return setmetatable({ scripts = {}, hooks = {}, events = {}, shown = true, alpha = 1, name = name }, Frame) end
 function CreateFrame(_, name) local f = newframe(name); if name then _G[name] = f end; return f end
 UIParent = newframe("UIParent")
 MainMenuExpBar = newframe("MainMenuExpBar")
+MainMenuExpBar.regions = { newframe() }  -- the bar's art
 function GetMouseFocus() return mouseover end
 SlashCmdList = {}
 function UnitLevel() return state.level end
@@ -72,7 +77,7 @@ def color(ns):
     return round(c[1], 2), round(c[2], 2), round(c[3], 2)
 
 
-BLUE, PURPLE = (0.25, 0.63, 1.0), (0.69, 0.33, 1.0)
+BLUE, PURPLE = (0.0, 0.39, 0.88), (0.58, 0.0, 0.55)  # the client's own XP-bar colours
 
 
 def test_percent_blue_when_not_rested():
@@ -109,12 +114,26 @@ def test_hidden_at_max_level():
 def test_rides_on_the_xp_bar_which_goes_invisible_not_hidden():
     lua, g, ns = load()
     bar = g.MainMenuExpBar
+    art = bar.regions[1]
+    assert ns.frame.parent.name == "MainMenuExpBar"
     assert ns.frame.point[1] == "CENTER" and ns.frame.point[2].name == bar.name
-    assert bar.shown and bar.alpha == 0  # still a real, movable frame
+    assert bar.shown and art.alpha == 0  # the art is invisible, the bar still a real frame
+    assert bar.alpha == 1                # its own alpha is left alone for faders
     g.SlashCmdList.FORGEXP("blizz")
-    assert bar.alpha == 1 and ns.frame.point[2].name == bar.name  # text stays on top
+    assert art.alpha == 1 and ns.frame.point[2].name == bar.name  # text stays on top
     g.SlashCmdList.FORGEXP("blizz")
-    assert bar.alpha == 0
+    assert art.alpha == 0
+
+
+def test_a_fader_on_the_xp_bar_fades_forgexp_too():
+    lua, g, ns = load()
+    g.MainMenuExpBar.alpha = 0.2  # what a fader addon does to the bar
+    assert abs(ns.frame.GetEffectiveAlpha(ns.frame) - 0.2) < 1e-9
+
+
+def test_old_saved_colours_dont_win():
+    lua, g, ns = load(saved_account="{ profile = { normal = { r = 0.25, g = 0.63, b = 1 } } }")
+    assert color(ns) == BLUE
 
 
 def test_no_mover_of_its_own():
@@ -163,6 +182,7 @@ def test_newer_status_bar_container_wins_and_keeps_edit_mode_highlight():
     c = g.MainStatusTrackingBarContainer
     assert ns.frame.point[2].name == c.name
     assert c.bar.alpha == 0 and c.Selection.alpha == 1 and c.alpha == 1
+    assert ns.frame.parent.name == "MainStatusTrackingBarContainer"
 
 
 def test_frame_command_attaches_to_the_hovered_bar():
@@ -170,11 +190,10 @@ def test_frame_command_attaches_to_the_hovered_bar():
     lua.execute('MyBar = newframe("MyBar"); mouseover = MyBar')
     g.SlashCmdList.FORGEXP("frame")
     assert ns.db.profile.anchor == "MyBar"
-    assert ns.frame.point[2].name == g.MyBar.name and g.MyBar.alpha == 0
-    assert g.MainMenuExpBar.alpha == 1  # the old host is handed back
+    assert ns.frame.point[2].name == g.MyBar.name and ns.frame.parent.name == "MyBar"
+    assert g.MainMenuExpBar.regions[1].alpha == 1  # the old host gets its art back
     g.SlashCmdList.FORGEXP("frame auto")
     assert ns.db.profile.anchor is None and ns.frame.point[2].name == g.MainMenuExpBar.name
-    assert g.MyBar.alpha == 1
     lua.execute("mouseover = nil")
     g.SlashCmdList.FORGEXP("frame")
     assert "hover the XP bar" in g.printed[len(g.printed)]
@@ -237,7 +256,7 @@ def test_download_routes(client):
     assert idx[0]["name"] == "ForgeXP" and idx[0]["zip"] == "/addons/ForgeXP.zip"
     r = client.get("/addons/ForgeXP.zip")
     assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
-    assert "ForgeXP-1.1.0.zip" in r.headers["content-disposition"]
+    assert "ForgeXP-1.1.1.zip" in r.headers["content-disposition"]
     ps = client.get("/addons/install.ps1").text
     assert "__WOWFORGE__" not in ps and "/addons/index.json" in ps
     assert client.get("/addons/Nope.zip").status_code == 404
