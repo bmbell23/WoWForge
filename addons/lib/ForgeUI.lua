@@ -139,6 +139,15 @@ function UI.EnforceHidden(why)
     for frame in pairs(keepRules) do enforce(frame, why or "found showing") end
 end
 
+-- Follow one of Blizzard's own commands (e.g. "ToggleMinimap", which its keybind calls):
+-- fn runs after it. Use it instead of inventing a new key for something Blizzard already
+-- has (#25). Returns false if this client has no such function.
+function UI.AfterBlizzard(fnName, fn)
+    if not (hooksecurefunc and type(_G[fnName]) == "function") then return false end
+    hooksecurefunc(fnName, fn)
+    return true
+end
+
 -- Events where Blizzard or other addons tend to bring frames back. Unknown ones are
 -- skipped (RegisterEvent errors on events a client doesn't have).
 UI.INTERACTION_EVENTS = {

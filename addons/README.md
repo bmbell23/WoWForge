@@ -47,8 +47,11 @@ Each of these cost a round trip with Brandon in game. `lib/ForgeUI.lua` does the
    Blizzard element (XP bar, minimap...), it `SetParent`s onto that frame (`UI.RideOn`). Anchoring
    alone looked fine until a fader addon faded the bar and not us (#22). As a child we inherit its
    alpha, scale, show/hide and position, so Edit Mode, movers and faders just work.
-2. **No movers of our own** for something Blizzard already lets you move (#20). Moving the
-   Blizzard element moves ours.
+2. **Nothing of our own that Blizzard already has**: no movers (#20), no extra keys. Moving the
+   Blizzard element moves ours, and Blizzard's own key/command drives ours
+   (`UI.AfterBlizzard("ToggleMinimap", ...)`, #25). Keybinds go in `category="ADDONS"`
+   with a self-explanatory `BINDING_NAME_` and no `header` (WoW Forever showed the header raw).
+   On WoW Forever 1.60.1, `Minimap` sits directly on `UIParent`, not inside `MinimapCluster`.
 3. **Hide the look, not the frame**: `UI.SetArtVisible(host, false, ours)` zeroes the textures and
    children and never the frame's own alpha, which belongs to the client and the faders (#22).
    Use a real `Hide()` only when hiding is the feature, and then `UI.KeepHidden` so zoning,

@@ -9,6 +9,12 @@ from wowstub import ROOT, load_addon, new_globals  # noqa: E402
 MAP_API = r"""
 MinimapCluster = newframe("MinimapCluster")
 Minimap = newframe("Minimap")
+Minimap.parent = UIParent  -- on WoW Forever 1.60.1 the map is NOT inside MinimapCluster (#25)
+-- Blizzard's own, as its "Toggle Minimap" keybind calls it.
+function ToggleMinimap()
+  if Minimap:IsShown() then MinimapCluster:Hide(); Minimap:Hide()
+  else MinimapCluster:Show(); Minimap:Show() end
+end
 """
 
 
@@ -129,11 +135,30 @@ def test_per_character_start_keeps_account_untouched():
 
 def test_keybind_calls_the_toggle():
     binding = ET.parse(ROOT / "ForgeMinimap" / "Bindings.xml").getroot().find("Binding")
-    assert binding.get("name") == "FORGEMINIMAP_TOGGLE" and binding.get("header") == "FORGEMINIMAP"
+    assert binding.get("name") == "FORGEMINIMAP_TOGGLE" and binding.get("category") == "ADDONS"
+    assert binding.get("header") is None  # showed as a raw "HEADER_FORGEMINI..." row in game
     lua, g, ns = load()
     lua.execute(binding.text)  # what WoW runs on the key press
     assert g.MinimapCluster.shown
-    assert g.BINDING_NAME_FORGEMINIMAP_TOGGLE and g.BINDING_HEADER_FORGEMINIMAP
+    assert g.BINDING_NAME_FORGEMINIMAP_TOGGLE
+
+
+def test_blizzards_own_toggle_drives_it():
+    lua, g, ns = load()
+    g.ToggleMinimap()
+    assert g.MinimapCluster.shown and g.Minimap.shown
+    g.fire("GOSSIP_CLOSED")
+    g.runtimers()
+    assert g.Minimap.shown  # stays, it was asked for
+    g.ToggleMinimap()
+    assert not g.MinimapCluster.shown and not g.Minimap.shown
+    g.Minimap.Show(g.Minimap)
+    assert not g.Minimap.shown
+
+
+def test_no_blizzard_toggle_is_fine():
+    lua, g, ns = load(extra="ToggleMinimap = nil")
+    assert not ns.followsBlizzard and not g.Minimap.shown
 
 
 def test_unprotected_minimap_toggles_in_combat():
@@ -192,4 +217,4 @@ def test_falls_back_to_the_bare_minimap():
 
 def test_no_stray_globals():
     assert new_globals("ForgeMinimap", MAP_API) == {
-        "SLASH_FORGEMINIMAP1", "BINDING_HEADER_FORGEMINIMAP", "BINDING_NAME_FORGEMINIMAP_TOGGLE"}
+        "SLASH_FORGEMINIMAP1", "BINDING_NAME_FORGEMINIMAP_TOGGLE"}

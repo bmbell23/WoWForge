@@ -1,7 +1,8 @@
 -- ForgeMinimap: the minimap stays hidden until you ask for it.
 -- Hidden at the start of every session (login, /reload) by default, and kept hidden
 -- whatever calls Show() on it: zoning, cinematics, quest windows, other addons.
--- Only the keybind (Key Bindings > ForgeMinimap) or /fmm brings it back.
+-- Only Blizzard's own "Toggle Minimap" key (we follow ToggleMinimap), our keybind
+-- (Key Bindings > AddOns) or /fmm brings it back.
 -- Settings are account-wide unless this character opts in with /fmm char.
 local ADDON, ns = ...
 local UI = ns.ForgeUI
@@ -15,8 +16,7 @@ local DEFAULTS = {
     anchor = nil,        -- frame picked with /fmm frame; nil = first of HOSTS
 }
 
-BINDING_HEADER_FORGEMINIMAP = "ForgeMinimap"
-BINDING_NAME_FORGEMINIMAP_TOGGLE = "Show / hide the minimap"
+BINDING_NAME_FORGEMINIMAP_TOGGLE = "ForgeMinimap: show / hide the minimap"
 
 local db
 local shown = false  -- this session's choice
@@ -120,7 +120,7 @@ SlashCmdList.FORGEMINIMAP = function(input)
         db:Reset(); say("settings reset")
     else
         local _, name = ns.Host()
-        say("/fmm toggles the minimap (or bind a key: Key Bindings > ForgeMinimap). "
+        say("/fmm toggles the minimap (so does Blizzard's Toggle Minimap key). "
             .. "Also: show, hide, start shown|hidden, frame (while hovering the minimap), frame auto, "
             .. "char, account, reset, debug")
         say(string.format("now: %s, sessions start %s, %s settings, frame %s",
@@ -140,6 +140,9 @@ events:SetScript("OnEvent", function(_, event, arg1)
             db = ns.ForgeDB("ForgeMinimapDB", "ForgeMinimapCharDB", DEFAULTS)
             ns.db = db
             shown = not db.profile.startHidden
+            -- Blizzard's own minimap key/command now drives our state: whatever it did,
+            -- the result is our toggle (it may Show a frame we then re-hide; we decide).
+            ns.followsBlizzard = UI.AfterBlizzard("ToggleMinimap", function() ns.Toggle() end)
             ns.Apply()
         end
     elseif event == "PLAYER_ENTERING_WORLD" then

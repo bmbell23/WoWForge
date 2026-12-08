@@ -65,6 +65,7 @@ incombat = false
 function InCombatLockdown() return incombat end
 -- hooksecurefunc on a frame method: runs fn after the original, like WoW.
 function hooksecurefunc(t, name, fn)
+  if type(t) == "string" then t, name, fn = _G, t, name end  -- the global-function form
   local orig = t[name]
   rawset(t, name, function(...) local r = orig(...); fn(...); return r end)
 end
