@@ -479,7 +479,7 @@ def test_stick_point_and_let_go_picks():
     assert ns.center.label.text == "Thanks"
     stick(g, 1.0, 1.0)          # up and right: slot 2 of 8, the first favourite (slot 1 is Random)
     stick(g, 0.0, 0.0)
-    assert last_sent(g).text.startswith("Thank you") and not ns.wheel.shown
+    assert g.opened[len(g.opened)].startswith("/s Thank you") and not ns.wheel.shown  # stick: chat box, Enter sends
 
 
 def test_letting_go_without_pointing_does_nothing():
@@ -1010,3 +1010,29 @@ def test_missing_text_apis_dont_break_the_wheel():
     ns.Select(4)
     ns.Back()
     assert ns.wheel.shown
+
+
+def test_a_stick_pick_of_a_say_line_goes_to_the_chat_box():
+    """A stick release isn't a key press to WoW, and /s outdoors needs one (blocked popup, #17)."""
+    lua, g, ns = load()
+    fcw(g)
+    ns.Stick("Right", 0.0, 1.0, 1.0); ns.Stick("Right", 0.0, 0.0, 0.0)   # into Greetings
+    ns.Stick("Right", 0.0, 1.0, 1.0); ns.Stick("Right", 0.0, 0.0, 0.0)   # Random
+    assert len(g.sent) == 0 and g.opened[1].startswith("/s ")
+    assert ns.via == "click"
+
+
+def test_a_stick_pick_in_a_party_is_said_straight_away():
+    lua, g, ns = load()
+    g.group.party = True
+    fcw(g)
+    ns.Stick("Right", 0.0, 1.0, 1.0); ns.Stick("Right", 0.0, 0.0, 0.0)
+    ns.Stick("Right", 0.0, 1.0, 1.0); ns.Stick("Right", 0.0, 0.0, 0.0)
+    assert last_sent(g).chan == "PARTY" and len(g.opened) == 0
+
+
+def test_a_blocked_action_is_always_named():
+    lua, g, ns = load()
+    fcw(g)
+    g.fire("ADDON_ACTION_FORBIDDEN", "ForgeChatWheel", "SendChatMessage()")
+    assert any("WoW blocked SendChatMessage()" in line for line in g.printed.values())

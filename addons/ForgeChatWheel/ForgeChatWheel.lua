@@ -284,11 +284,16 @@ function ns.Echo(text)
     end
 end
 
+-- What triggered the current pick: a click/tap or key is a hardware event to WoW, a stick
+-- release is not, and /s and /y outdoors need one (else WoW blocks the addon, #17).
+ns.via = "click"
+local NEEDS_PRESS = { SAY = true, YELL = true, CHANNEL = true }
+
 function ns.Say(line)
     local text = ns.Fill(line.text)
     local chan = ns.Channel(line)
     if text ~= "" then
-        if db.profile.send == "chat" then
+        if db.profile.send == "chat" or (ns.via == "stick" and NEEDS_PRESS[chan]) then
             ns.ToChatBox(text, chan)
         else
             pending = { text = text, chan = chan }
@@ -661,7 +666,10 @@ function ns.Stick(stick, x, y, len)
         aimed = true
     elseif aimed and len < LETGO then
         aimed = false
-        ns.Pick(sel)
+        ns.via = "stick"
+        local ok, err = pcall(ns.Pick, sel)
+        ns.via = "click"
+        if not ok and geterrorhandler then geterrorhandler()(err) end
     end
 end
 if wheel.EnableGamePadStick then
@@ -721,6 +729,7 @@ function ns.Select(i)
 end
 
 function ns.Pick(i)
+    ns.lastVia = ns.via
     local list = items()
     local item = list[i]
     if not item then return end
@@ -946,7 +955,12 @@ events:SetScript("OnEvent", function(_, event, arg1, ...)
         if ClearOverrideBindings then pcall(ClearOverrideBindings, wheel) end
     elseif event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
         local fn = ...  -- (addon, function)
-        if arg1 == ADDON then ns.Fallback(event .. " " .. tostring(fn)) end
+        if arg1 == ADDON then
+            -- Always say what WoW blocked: it's the one fact needed to fix it (#17).
+            say(string.format("WoW blocked %s (%s, after a %s). Paste this line to Wren.",
+                tostring(fn), event, ns.lastVia or "?"))
+            ns.Fallback(event .. " " .. tostring(fn))
+        end
     elseif string.sub(event, 1, 9) == "CHAT_MSG_" then
         ns.Echo(arg1)
     elseif event == "PLAYER_REGEN_ENABLED" then
