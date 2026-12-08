@@ -48,7 +48,7 @@ local RADIUS, SLOT_W, SLOT_H = 150 * K, 124 * K, 46 * K
 local SLOT_GAP = 8                                  -- clear space between neighbouring slots
 local DISC = 2 * RADIUS + 140 * K                   -- the wheel art's size on screen
 local HUB = 116 * K
-local BELOW = 118                                   -- under the disc: the preview (3 lines) and the hint
+local BELOW = 140                                   -- under the disc: the preview (up to 4 lines) and the hint
 local FONT_STEPS = { 20, 18, 16, 14, 12 }           -- slot text: biggest first, shrink to fit
 local PREVIEW_SIZE, HINT_SIZE = 16, 13
 local EDGE = 0.9                                    -- the wheel plus text may use this much of the screen
@@ -177,7 +177,7 @@ end
 
 -- A random line of the ring's pool, never the one drawn last (when there's another to draw).
 local lastRandom
-local function lineKey(line) return (line.text or "") .. "|" .. (line.emote or "") end
+local function lineKey(line) return (line.label or "") .. "|" .. (line.text or "") .. "|" .. (line.emote or "") end
 function ns.RandomLine(r)
     local pool = ns.PoolFor(r)
     if #pool == 0 then return nil end
@@ -228,17 +228,131 @@ function ns.Channel(line)
     return ns.GroupChannel()
 end
 
-function ns.Fill(text, preview)
-    local name = UnitExists and UnitExists("target") and UnitName("target")
-    return (string.gsub(text or "", "%%t", function() return name or (preview and "<target>" or "friend") end))
+-- Home cities by race token (%h).
+local HOME = {
+    Human = "Stormwind", Dwarf = "Ironforge", Gnome = "Gnomeregan", NightElf = "Darnassus",
+    Draenei = "the Exodar", Worgen = "Gilneas", Pandaren = "the Wandering Isle",
+    VoidElf = "Telogrus", LightforgedDraenei = "the Vindicaar", DarkIronDwarf = "Shadowforge City",
+    KulTiran = "Boralus", Mechagnome = "Mechagon", Dracthyr = "the Forbidden Reach",
+    EarthenDwarf = "Dornogal",
+}
+
+local function try(fn, ...)  -- a missing or failing API gives nil, never an error
+    if type(fn) ~= "function" then return nil end
+    local ok, a = pcall(fn, ...)
+    if ok then return a end
+    return nil
 end
+
+local function nonEmpty(v) return type(v) == "string" and v ~= "" and v or nil end
+
+-- What each % code stands for right now. A function returns nil for "no answer": the fallback.
+local function code(c, preview)
+    local targetIsPlayer = try(UnitExists, "target") and try(UnitIsPlayer, "target")
+    if c == "t" then
+        return (try(UnitExists, "target") and nonEmpty(try(UnitName, "target"))) or (preview and "<target>" or "friend")
+    elseif c == "n" then
+        return nonEmpty(try(UnitName, "player")) or "friend"
+    elseif c == "r" then
+        return nonEmpty(try(UnitRace, "player")) or "traveller"
+    elseif c == "c" then
+        local v = nonEmpty(try(UnitClass, "player"))
+        return v and string.lower(v) or "adventurer"
+    elseif c == "R" then
+        return (targetIsPlayer and nonEmpty(try(UnitRace, "target"))) or "stranger"
+    elseif c == "C" then
+        local v = targetIsPlayer and nonEmpty(try(UnitClass, "target"))
+        return v and string.lower(v) or "wanderer"
+    elseif c == "z" then
+        return nonEmpty(try(GetRealZoneText)) or nonEmpty(try(GetZoneText)) or "these parts"
+    elseif c == "g" then
+        local sex = try(UnitSex, "player")
+        return sex == 2 and "lad" or sex == 3 and "lass" or "friend"
+    elseif c == "h" then
+        local race = ns.Me()
+        return HOME[race or ""] or "home"
+    end
+    return nil  -- not one of ours: left as typed
+end
+
+-- Fills the % codes (see Lines.lua). preview = true is for the wheel: "<target>" with no target.
+function ns.Fill(text, preview)
+    return (string.gsub(text or "", "%%(%a)", function(c) return code(c, preview) end))
+end
+
+-- The wording of a line for this character: the most specific of its variants (race + class, then
+-- class, then race), else its text. Variant keys: "ROGUE", "Dwarf", "Dwarf ROGUE" (any case).
+function ns.Text(line)
+    if type(line.variants) == "table" then
+        local race, class = ns.Me()
+        local want = {}
+        if race and class then want[#want + 1] = race .. " " .. class end
+        if class then want[#want + 1] = class end
+        if race then want[#want + 1] = race end
+        local have = {}
+        for k, v in pairs(line.variants) do have[string.lower(tostring(k))] = v end
+        for _, k in ipairs(want) do
+            local v = have[string.lower(k)]
+            if nonEmpty(v) then return v end
+        end
+    end
+    return line.text
+end
+
+local function variantCount(line)
+    local n = 0
+    if type(line.variants) == "table" then for _ in pairs(line.variants) do n = n + 1 end end
+    return n
+end
+ns.VariantCount = variantCount
+
+-- WoW's chat limit is 255 characters. A longer line goes out as two messages: split after the
+-- last sentence end that fits, else at the last space, else hard at 255. Returns { text } or
+-- { first, second } (the second is cut to 255 too, so it is never more than two).
+local CHAT_MAX = 255
+ns.CHAT_MAX = CHAT_MAX
+function ns.Split(text)
+    text = text or ""
+    if string.len(text) <= CHAT_MAX then return { text } end
+    local cut
+    for i = CHAT_MAX, 1, -1 do
+        local ch = string.sub(text, i, i)
+        if (ch == "." or ch == "!" or ch == "?") and string.sub(text, i + 1, i + 1) == " " then cut = i; break end
+    end
+    local first, rest
+    if cut then
+        first, rest = string.sub(text, 1, cut), string.sub(text, cut + 1)
+    else
+        for i = CHAT_MAX + 1, 1, -1 do
+            if string.sub(text, i, i) == " " then cut = i - 1; break end
+        end
+        if cut and cut > 0 then
+            first, rest = string.sub(text, 1, cut), string.sub(text, cut + 1)
+        else
+            first, rest = string.sub(text, 1, CHAT_MAX), string.sub(text, CHAT_MAX + 1)
+        end
+    end
+    rest = string.gsub(rest, "^%s+", "")
+    if string.len(rest) > CHAT_MAX then
+        rest = string.sub(rest, 1, CHAT_MAX)
+        local space
+        for i = CHAT_MAX, 1, -1 do if string.sub(rest, i, i) == " " then space = i; break end end
+        if space and space > CHAT_MAX / 2 then rest = string.sub(rest, 1, space - 1) end
+    end
+    first = string.gsub(first, "%s+$", "")
+    return { first, rest }
+end
+
+-- What a line says right now, as one string (preview) ...
+function ns.Spoken(line, preview) return ns.Fill(ns.Text(line), preview) end
 
 -- ---------------------------------------------------------------- sending, and noticing when it didn't
 -- WoW can drop an addon's chat without an error (#17: emotes went out, /s lines didn't).
 -- So every line we send has to come back to us as a CHAT_MSG_* echo; if it doesn't, or WoW
 -- reports the action blocked, the line goes into the chat box and Enter sends it.
 local debugOn = false
-local pending          -- the line we're waiting to see echoed: { text, chan }
+local pending = {}     -- the messages we're waiting to see echoed: { { text, chan }, ... }
+local queued           -- a second half waiting for the first to be sent from the chat box: { text, chan, after }
 local told = false     -- the "press Enter" hint, once a session
 ns.ECHO_EVENTS = {
     "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_EMOTE", "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER",
@@ -267,20 +381,36 @@ function ns.ToChatBox(text, chan)
     end
 end
 
+-- Whatever hasn't come back goes into the chat box, in order: the first now, the rest (a long
+-- line's second half) once the first has been sent from there (its echo, see ns.Echo).
 function ns.Fallback(why)
-    local p = pending
-    pending = nil
-    if not p then return end
-    debug(string.format("%q on %s wasn't said (%s)", p.text, p.chan, why))
-    ns.ToChatBox(p.text, p.chan)
+    local left = pending
+    pending = {}
+    if #left == 0 then return end
+    for _, p in ipairs(left) do
+        debug(string.format("%q on %s wasn't said (%s)", p.text, p.chan, why))
+    end
+    ns.ToChatBox(left[1].text, left[1].chan)
+    if left[2] then queued = { text = left[2].text, chan = left[2].chan, after = left[1].text } end
 end
 
 function ns.Echo(text)
-    if not pending then return end
-    local ok, same = pcall(function() return text == pending.text end)  -- text may be protected
-    if ok and same then
-        debug("echoed on " .. pending.chan)
-        pending = nil
+    if #pending == 0 and not queued then return end
+    for i, p in ipairs(pending) do
+        local ok, same = pcall(function() return text == p.text end)  -- text may be protected
+        if ok and same then
+            debug("echoed on " .. p.chan)
+            table.remove(pending, i)
+            return
+        end
+    end
+    if queued then
+        local ok, same = pcall(function() return text == queued.after end)
+        if ok and same then
+            local q = queued
+            queued = nil
+            ns.ToChatBox(q.text, q.chan)
+        end
     end
 end
 
@@ -289,21 +419,37 @@ end
 ns.via = "click"
 local NEEDS_PRESS = { SAY = true, YELL = true, CHANNEL = true }
 
+-- Sends one message: the same path for every part of a line.
+local function sendOne(text, chan)
+    local mine = { text = text, chan = chan }
+    pending[#pending + 1] = mine
+    local ok, err = pcall(sendFn(), text, chan)
+    if not ok then
+        ns.Fallback("error: " .. tostring(err))
+        return false
+    end
+    if C_Timer and C_Timer.After then
+        C_Timer.After(1.5, function()
+            for _, p in ipairs(pending) do
+                if p == mine then ns.Fallback("no echo in 1.5s"); return end
+            end
+        end)
+    end
+    return true
+end
+
 function ns.Say(line)
-    local text = ns.Fill(line.text)
+    local parts = ns.Split(ns.Spoken(line))
     local chan = ns.Channel(line)
-    if text ~= "" then
+    queued, pending = nil, {}
+    if parts[1] ~= "" then
         if db.profile.send == "chat" or (ns.via == "stick" and NEEDS_PRESS[chan]) then
-            ns.ToChatBox(text, chan)
+            ns.ToChatBox(parts[1], chan)
+            if parts[2] then queued = { text = parts[2], chan = chan, after = parts[1] } end
         else
-            pending = { text = text, chan = chan }
-            local send = sendFn()
-            local ok, err = pcall(send, text, chan)
-            if not ok then
-                ns.Fallback("error: " .. tostring(err))
-            elseif C_Timer and C_Timer.After then
-                local mine = pending
-                C_Timer.After(1.5, function() if pending == mine then ns.Fallback("no echo in 1.5s") end end)
+            -- Both halves go out inside this one click (a hardware event), in order.
+            for _, part in ipairs(parts) do
+                if not sendOne(part, chan) then break end
             end
         end
     end
@@ -539,7 +685,16 @@ ns.SlotWidth = slotWidth
 local function label(item)
     if item.random then return "Random" end
     if not ring then return item.name or "?" end
-    local text = ns.Fill(item.text, true)
+    local text = nonEmpty(item.label)
+    if not text then
+        text = ns.Spoken(item, true)
+        if string.len(text) > 28 then
+            local cut = string.sub(text, 1, 28)
+            local space
+            for i = 28, 14, -1 do if string.sub(cut, i, i) == " " then space = i; break end end
+            text = string.gsub(string.sub(cut, 1, (space or 29) - 1), "[%s,;:]+$", "") .. "..."
+        end
+    end
     if text == "" and item.emote then text = "/" .. string.lower(item.emote) end
     if item.chan and string.upper(item.chan) == "YELL" then text = "|cffff6060Yell:|r " .. text end
     return text
@@ -600,7 +755,7 @@ function ns.Render()
         preview:SetText(string.format("Random: one of %d line%s", k, k == 1 and "" or "s"))
     elseif ring then
         local chan = ns.Channel(item)
-        preview:SetText("|cffaaaaaa" .. (SLASH[chan] or chan) .. "|r" .. ns.Fill(item.text, true)
+        preview:SetText("|cffaaaaaa" .. (SLASH[chan] or chan) .. "|r" .. ns.Spoken(item, true)
             .. (item.emote and ("  |cffaaaaaa/" .. string.lower(item.emote) .. "|r") or ""))
     elseif item.talk then
         preview:SetText("Opens the chat box on " .. (SLASH[ns.Channel()] or "/s "))
@@ -810,7 +965,10 @@ local function list()
                     .. (line.emote and (" /" .. string.lower(line.emote)) or "")
                     .. (wanted(line.race) and (" [" .. table.concat(line.race, "/") .. "]") or "")
                     .. (wanted(line.class) and (" [" .. table.concat(line.class, "/") .. "]") or "")
-                print(string.format("  %s %d.%d %s%s", line.fav and "*" or " ", i, j, line.text or "", extra))
+                local label = nonEmpty(line.label) and ("[" .. line.label .. "] ") or ""
+                local nv = variantCount(line)
+                if nv > 0 then extra = extra .. " (+" .. nv .. " variants)" end
+                print(string.format("  %s %d.%d %s%s%s", line.fav and "*" or " ", i, j, label, line.text or "", extra))
             end
         end
     end
@@ -820,6 +978,10 @@ local HELP = "/fcw opens the wheel; /fcw edit edits the lines. Also: list, add <
     .. "start with ! to yell), del <ring> <line>, fav <ring> <line> (on or off the wheel), name <ring> <name>, newring <name>, delring <ring>, "
     .. "defaults, channel auto|say|yell|party|raid|instance_chat|battleground|guild, "
     .. "at cursor|center, send auto|chat, art blizzard|forge, scale <0.5-2>, char, account, reset, debug"
+
+local CODES = "In a line, %t = your target (friend if none), %n = your name, %r / %c = your race / class, "
+    .. "%R / %C = your target's race / class (stranger / wanderer), %z = the zone, %g = lad or lass, "
+    .. "%h = your race's home city. A line can have a short label for its slot."
 
 SLASH_FORGECHATWHEEL1 = "/fcw"
 SlashCmdList.FORGECHATWHEEL = function(input)
@@ -929,6 +1091,7 @@ SlashCmdList.FORGECHATWHEEL = function(input)
         db:Reset(); say("settings reset (and the built-in lines are back)")
     else
         say(HELP)
+        say(CODES)
         say(string.format("now: channel %s (right now: %s), opens at the %s, %s art, %s lines, %s settings",
             p.channel, ns.Channel(), p.at, p.art, type(p.rings) == "table" and "your own" or "built-in",
             db:IsCharacter() and "character" or "account"))

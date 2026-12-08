@@ -91,14 +91,21 @@ def favs(n, prefix="fav"):
     return ", ".join(f"{{ text = '{prefix}{i}', fav = true }}" for i in range(1, n + 1))
 
 
+FRIENDLY = ("Now that's a friendly face if ever I saw one. I've had my fill of Horde scouts and bandits today, "
+            "friend, and you're a sight for sore eyes.")  # Greetings line 4, filled with no target
+
+
 def test_pick_a_greeting_says_it_with_the_targets_name_and_waves():
     lua, g, ns = load()
     g.target = "Anduin"
     fcw(g)
     assert ns.wheel.shown
     click(ns.slots[ring_index(ns, "Greetings")])
-    click(slot_for(ns, "Well met, Anduin!"))
-    assert dict(last_sent(g)) == {"text": "Well met, Anduin!", "chan": "SAY"}
+    click(slot_for(ns, "Well met"))                       # the slot shows the label, the line says it all
+    assert dict(last_sent(g)) == {
+        "text": "Well met, Anduin! It's good to see a friendly face out here in these parts, "
+                "and a finer thing still to see one that isn't pointing a blade at me.",
+        "chan": "SAY"}
     assert g.emotes[1] == "WAVE"
     assert not ns.wheel.shown
 
@@ -128,8 +135,10 @@ def test_a_rally_yells_even_in_a_party():
     g.group.party = True
     fcw(g)
     click(ns.slots[ring_index(ns, "Rallies")])
-    click(slot_for(ns, "For the Alliance!"))
-    assert dict(last_sent(g)) == {"text": "For the Alliance!", "chan": "YELL"}
+    click(slot_for(ns, "For the Alliance"))
+    assert dict(last_sent(g)) == {
+        "text": "For the Alliance! Let every Horde scout hear us coming and every friend of Stormwind take heart!",
+        "chan": "YELL"}
 
 
 def test_fixed_channel_setting():
@@ -310,10 +319,11 @@ MY_RACES = ["Dwarf", "Gnome", "Human", "NightElf"]
 MY_CLASSES = ["PALADIN", "MAGE", "WARLOCK", "WARRIOR", "HUNTER"]
 
 
-def test_built_in_lines_are_big_lists_with_favourites():
+def test_built_in_lines_are_big_lists_with_labels_variants_and_favourites():
     lua, g, ns = load()
     rings = ns.LINES
     assert len(rings) == 8
+    known_keys = {r_.lower() for r_ in RACES} | {c_.lower() for c_ in CLASSES}
     for i in range(1, len(rings) + 1):
         r = rings[i]
         assert r.name and r.icon.startswith("Interface\\Icons\\")
@@ -322,28 +332,39 @@ def test_built_in_lines_are_big_lists_with_favourites():
         lines = [r.lines[j] for j in range(1, len(r.lines) + 1)]
         assert 24 <= len(lines) <= 30, r.name
         assert len({l.text for l in lines}) == len(lines), r.name  # no repeats
+        assert len({l.label for l in lines}) == len(lines), r.name
         for l in lines:
             assert l.text or l.emote
+            assert l.label and len(l.label) <= 24 and "%" not in l.label, (r.name, l.label)
             for key, known in (("race", RACES), ("class", CLASSES)):
                 if l[key] is not None:
                     assert l[key][1] and {l[key][k] for k in range(1, len(l[key]) + 1)} <= known, (r.name, l.text)
+            if l.variants is not None:
+                for key, text in l.variants.items():
+                    parts = key.lower().split()
+                    assert 1 <= len(parts) <= 2 and set(parts) <= known_keys, (r.name, l.label, key)
+                    assert text != l.text, (r.name, l.label, key)
+        with_two = [l for l in lines if l.variants is not None and len(list(l.variants.keys())) >= 2]
+        assert len(with_two) * 3 >= len(lines), (r.name, len(with_two))      # at least a third are personal
+        assert 7 <= sum(1 for l in lines if l.fav) <= 10, r.name
+        assert all(l.race is None and l["class"] is None for l in lines if l.fav), r.name
+        # Brandon's races and classes (and the rest) all get personal wording somewhere on the ring.
+        keys = {k.lower() for l in lines if l.variants is not None for k in l.variants.keys()}
         for race in MY_RACES:
-            assert sum(1 for l in lines if l.race and race in l.race.values()) >= 2, (r.name, race)
-        for cls in MY_CLASSES:
-            assert sum(1 for l in lines if l["class"] and cls in l["class"].values()) >= 1, (r.name, cls)
-        generic = [l for l in lines if l.race is None and l["class"] is None]
-        assert len(generic) >= 14 and sum(1 for l in generic if l.fav) == 7, r.name
+            assert race.lower() in keys, (r.name, race)
+        for cls in MY_CLASSES + ["ROGUE"]:
+            assert cls.lower() in keys, (r.name, cls)
         # Any one of Brandon's characters (and a stranger) sees 7-10 favourites and fits the wheel.
         for race, cls in [(r_, c_) for r_ in MY_RACES for c_ in MY_CLASSES] + [("Draenei", "SHAMAN")]:
             g.myrace, g.myclass = race, cls
             assert 7 <= len(ns.FavsFor(r)) <= 10, (r.name, race, cls)
             assert len(ns.LinesFor(r)) == 1 + len(ns.FavsFor(r)) <= ns.MAX
-            assert len(ns.PoolFor(r)) >= 15
+            assert len(ns.PoolFor(r)) >= 24
 
 
 def test_alliance_flag_waving_is_rare():
     lua, g, ns = load()
-    count = 0
+    count = 0  # (in the lines' own text; a variant may flag-wave for its race)
     for i in range(1, len(ns.LINES) + 1):
         for j in range(1, len((ns.LINES[i].lines or {})) + 1):
             if "Alliance" in (ns.LINES[i].lines[j].text or ""):
@@ -392,7 +413,7 @@ def test_a_dropped_line_lands_in_the_chat_box():
     click(ns.slots[1]); click(ns.slots[4])
     assert len(g.opened) == 0          # it tried to say it first
     g.runtimers()                      # no echo within 1.5s
-    assert g.opened[1] == "/s Good to see a friendly face out here."
+    assert g.opened[1] == "/s " + FRIENDLY
     assert any("press Enter" in line for line in g.printed.values())
 
 
@@ -411,7 +432,7 @@ def test_blocked_action_falls_back_straight_away():
     fcw(g)
     click(ns.slots[1]); click(ns.slots[4])
     g.fire("ADDON_ACTION_BLOCKED", "ForgeChatWheel", "SendChatMessage()")
-    assert g.opened[1] == "/p Good to see a friendly face out here."
+    assert g.opened[1] == "/p " + FRIENDLY
     g.runtimers()
     assert len(g.opened) == 1          # not twice
 
@@ -421,7 +442,7 @@ def test_send_chat_skips_the_try():
     fcw(g, "send chat")
     fcw(g)
     click(ns.slots[1]); click(ns.slots[4])
-    assert len(g.sent) == 0 and g.opened[1].startswith("/s Good to see")
+    assert len(g.sent) == 0 and g.opened[1].startswith("/s Now that's a friendly face")
 
 
 def test_right_stick_points_at_a_slot():
@@ -504,12 +525,14 @@ def test_preview_shows_the_whole_line_and_its_channel():
     lua, g, ns = load()
     g.target = "Anduin"
     fcw(g)
-    assert ns.preview.text == "Greetings: 15 lines"
+    assert ns.preview.text == "Greetings: 26 lines"
     click(ns.slots[1])
-    assert ns.preview.text == "Random: one of 15 lines"
+    assert ns.preview.text == "Random: one of 26 lines"
     ns.Select(2)
-    assert ns.preview.text.endswith("Well met, Anduin!  |cffaaaaaa/wave|r")
-    assert "/s " in ns.preview.text
+    assert ns.preview.text.endswith("and a finer thing still to see one that isn't pointing a blade at me."
+                                    "  |cffaaaaaa/wave|r") or "Well met, Anduin!" in ns.preview.text
+    assert "Well met, Anduin! It's good to see a friendly face out here in these parts" in ns.preview.text
+    assert "/s " in ns.preview.text and ns.slots[2].label.text == "Well met"
 
 
 def test_art_ships_in_the_zip():
@@ -539,16 +562,14 @@ def texts(lines):
 
 
 def test_a_dwarf_paladin_sees_random_then_their_favourites_first_then_the_generic_ones():
-    lua, g, ns = load()
+    lua, g, ns = load(saved_account=saved_wheel(
+        "{ text = 'g1', fav = true }, { text = 'dwarf', race = { 'Dwarf' }, fav = true }, "
+        "{ text = 'g2', fav = true }, { text = 'pal', class = { 'PALADIN' }, fav = true }, "
+        "{ text = 'elf', race = { 'NightElf' }, fav = true }, { text = 'g3' }"))
     g.myrace, g.myclass = "Dwarf", "PALADIN"
     shown = ns.LinesFor(1)
-    assert len(shown) == 1 + 2 + 7 and shown[1].random
-    t = texts(shown)[1:]
-    assert t[:2] == ["Well met, %t! Bless me beard, good to see ye.", "May the Light shine upon our meeting, %t."]
-    assert t[2] == "Well met, %t!"                  # then the generic favourites, in their own order
-    assert "Ishnu-alah, %t. Elune watch over you." not in t  # a Night Elf line
-    assert "Greetings, %t! Please don't touch the gadgets." not in t
-    assert "Pull up a stool, %t! The ale's on the house." not in t  # a Dwarf line, but not a favourite
+    assert shown[1].random and texts(shown)[1:] == ["dwarf", "pal", "g1", "g2"]   # mine first, then generic favourites
+    assert "elf" not in texts(shown)
 
 
 def test_only_favourites_make_the_wheel_and_random_is_always_first():
@@ -586,9 +607,9 @@ def test_unfiltered_lines_match_everyone_and_favourites_fill_the_wheel():
     lua, g, ns = load()
     g.myrace, g.myclass = "Pandaren", "MONK"         # nothing personal for them
     shown = ns.LinesFor(1)
-    assert len(shown) == 8 and shown[1].random and texts(shown)[0] is None
-    assert texts(shown)[1:3] == ["Well met, %t!", "Light be with you, %t."]
-    assert all(shown[i].race is None and shown[i]["class"] is None and shown[i].fav for i in range(2, 9))
+    assert len(shown) == 9 and shown[1].random and texts(shown)[0] is None
+    assert [shown[i].label for i in (2, 3)] == ["Well met", "Light be with you"]
+    assert all(shown[i].race is None and shown[i]["class"] is None and shown[i].fav for i in range(2, 10))
 
 
 def test_race_and_class_must_both_fit_and_tokens_ignore_case():
@@ -608,15 +629,18 @@ def test_race_and_class_must_both_fit_and_tokens_ignore_case():
 
 
 def test_the_wheel_uses_the_filtered_favourites_and_picks_the_right_one():
-    lua, g, ns = load()
+    lua, g, ns = load(saved_account=saved_wheel(
+        "{ text = 'generic', fav = true }, { text = 'gnome one', label = 'Gnomish', race = { 'Gnome' }, fav = true }, "
+        "{ text = 'mage one', class = { 'MAGE' }, fav = true }, { text = 'elf one', race = { 'NightElf' }, fav = true }"))
     g.myrace, g.myclass = "Gnome", "MAGE"
     fcw(g)
-    click(ns.slots[ring_index(ns, "Farewells")])
+    click(ns.slots[1])
     assert ns.slots[1].label.text == "Random"
-    assert ns.slots[2].label.text == "Must dash, <target>! I left something on the workbench."  # race first
-    assert ns.slots[3].label.text == "Off in a flash of arcane light. Farewell!"              # then class
+    assert ns.slots[2].label.text == "Gnomish"                  # race first (its label)
+    assert ns.slots[3].label.text == "mage one"                 # then class (no label: its text)
+    assert ns.slots[4].label.text == "generic" and not ns.slots[5].shown
     click(ns.slots[3])
-    assert last_sent(g).text == "Off in a flash of arcane light. Farewell!"
+    assert last_sent(g).text == "mage one"
     assert not ns.wheel.shown
 
 
@@ -638,13 +662,12 @@ def test_random_draws_from_the_whole_filtered_list_never_twice_in_a_row():
     lua, g, ns = load()
     g.myrace, g.myclass = "Gnome", "MAGE"
     pool = texts(ns.PoolFor(1))
-    assert len(pool) == 15 + 2 + 1
-    got = draws(ns, 1, 600)
+    assert len(pool) == 26
+    got = draws(ns, 1, 900)
     assert set(got) == set(pool)                                  # favourites or not, all of them come up
     assert any(not l.fav for l in [ns.PoolFor(1)[i] for i in range(1, len(pool) + 1)] if l.text in got)
     assert all(a != b for a, b in zip(got, got[1:]))              # never the same line twice running
-    assert "Ishnu-alah, %t. Elune watch over you." not in got     # filtered: not a Night Elf
-    assert "Pull up a stool, %t! The ale's on the house." not in got
+    assert len(set(got)) == len(pool)
 
 
 def test_random_with_one_line_just_repeats_it():
@@ -659,11 +682,11 @@ def test_picking_random_says_a_line_through_ns_say():
     g.group.party = True
     fcw(g)
     click(ns.slots[ring_index(ns, "Thanks")])
-    assert ns.preview.text == "Random: one of 15 lines"
+    assert ns.preview.text == "Random: one of 27 lines"
     click(ns.slots[1])
     assert not ns.wheel.shown and len(g.sent) == 1
     assert last_sent(g).chan == "PARTY"                           # the same channel logic as any line
-    assert last_sent(g).text in [t.replace("%t", "friend") for t in texts(ns.PoolFor(3))]
+    assert last_sent(g).text in [ns.Fill(t) for t in texts(ns.PoolFor(3))]
 
 
 def test_random_falls_back_to_the_chat_box_like_any_line():
@@ -687,9 +710,10 @@ def test_list_marks_filtered_lines():
     lua, g, ns = load()
     fcw(g, "list")
     out = "\n".join(str(v) for v in g.printed.values())
-    assert "[Dwarf/DarkIronDwarf]" in out and "[PALADIN]" in out
-    assert "1.1 Well met, %t! /wave" in out and "1.1 Well met, %t! /wave [" not in out
-    assert "* 1.1 Well met, %t! /wave" in out and "* 1.3 Hail and well met" not in out and "1.3 Hail and well met" in out  # * marks favourites
+    assert "[Dwarf/DarkIronDwarf]" in out and "[WARLOCK]" in out
+    assert "* 1.1 [Well met] Well met, %t! It's good" in out and "(+5 variants)" in out   # label, then text, then the extras
+    assert "/wave (+5 variants)" in out
+    assert "* 1.3 " not in out and "  1.3 [Roads of" not in out and "  1.3 [Fellow traveller] Hail and well met" in out  # * marks favourites
 
 
 def test_fcw_fav_toggles_a_line_on_and_off_the_wheel():
@@ -749,7 +773,7 @@ def test_forge_art_hides_every_blizzard_texture():
     assert not ns.center.badge.icon.shown
     assert ns.preview.text  # still works
     click(ns.slots[1])
-    assert ns.slots[2].label.text == "Well met, <target>!"
+    assert ns.slots[2].label.text == "Well met"
 
 
 def test_a_texture_the_client_cant_load_is_hidden_not_a_green_square():
@@ -957,7 +981,7 @@ def test_slot_text_starts_big_and_keeps_the_fonts_outline():
 
 def test_long_slot_text_shrinks_to_fit_the_box():
     long_line = "Come on, ye overgrown spider. I've pickaxes bigger than you, and I've fought bigger."
-    lua, g, ns = load(saved_account=saved_wheel("{ text = 'Hi', fav = true }, { text = \"%s\", fav = true }, %s" % (long_line, favs(9))))
+    lua, g, ns = load(saved_account=saved_wheel("{ text = 'Hi', fav = true }, { label = \"%s\", text = 'x', fav = true }, %s" % (long_line, favs(9))))
     fcw(g)
     click(ns.slots[1])
     short, long = ns.slots[2].label, ns.slots[3].label
@@ -1036,3 +1060,313 @@ def test_a_blocked_action_is_always_named():
     fcw(g)
     g.fire("ADDON_ACTION_FORBIDDEN", "ForgeChatWheel", "SendChatMessage()")
     assert any("WoW blocked SendChatMessage()" in line for line in g.printed.values())
+
+
+# ---------------------------------------------------------------- placeholders, variants, labels, long lines
+
+WORLD = r"""
+myname, zone, mysex = "Thorgrimsson", "Eastern Plaguelands Hold", 2   -- 12-letter name, a long zone
+targetrace, targetclass, targetplayer = "Night Elf", "Rogue", true
+function UnitName(u) if u == "player" then return myname end return target end
+function UnitRace(u) if u == "target" then return targetrace, "NightElf" end return "Localized", myrace end
+function UnitClass(u) if u == "target" then return targetclass, "ROGUE" end return "Localized", myclass end
+function UnitSex(u) return mysex end
+function UnitIsPlayer(u) return targetplayer end
+function GetRealZoneText() return zone end
+"""
+
+
+def world():
+    lua, g, ns = load()
+    lua.execute(WORLD)
+    g.target = "Anduin"
+    return lua, g, ns
+
+
+def test_every_placeholder_fills_in():
+    lua, g, ns = world()
+    g.myrace, g.myclass = "Human", "PALADIN"
+    f = ns.Fill
+    assert f("%t") == "Anduin" and f("%n") == "Thorgrimsson"
+    assert f("%r") == "Localized" and f("%c") == "localized"          # first return of UnitRace / UnitClass
+    lua.execute('function UnitRace(u) if u == "target" then return "Night Elf", "NightElf" end return "Human", "Human" end '
+                'function UnitClass(u) if u == "target" then return "Rogue", "ROGUE" end return "Paladin", "PALADIN" end')
+    assert f("%r") == "Human" and f("%c") == "paladin"                # class lower-cased
+    assert f("%R") == "Night Elf" and f("%C") == "rogue"
+    assert f("%z") == "Eastern Plaguelands Hold" and f("%g") == "lad"
+    assert f("%h") == "Stormwind"
+    assert f("%n the %c of %h, %g, in %z") == "Thorgrimsson the paladin of Stormwind, lad, in Eastern Plaguelands Hold"
+
+
+def test_home_cities_by_race_token():
+    lua, g, ns = world()
+    homes = {"Human": "Stormwind", "Dwarf": "Ironforge", "Gnome": "Gnomeregan", "NightElf": "Darnassus",
+             "Draenei": "the Exodar", "Worgen": "Gilneas", "Pandaren": "the Wandering Isle", "VoidElf": "Telogrus",
+             "LightforgedDraenei": "the Vindicaar", "DarkIronDwarf": "Shadowforge City", "KulTiran": "Boralus",
+             "Mechagnome": "Mechagon", "Dracthyr": "the Forbidden Reach", "EarthenDwarf": "Dornogal",
+             "Orc": "home"}
+    for race, city in homes.items():
+        g.myrace = race
+        assert ns.Fill("%h") == city, race
+
+
+def test_placeholder_fallbacks():
+    lua, g, ns = load()                      # the bare stub: no zone, sex or player-ness APIs, no target
+    assert ns.Fill("%t") == "friend" and ns.Fill("%t", True) == "<target>"
+    assert ns.Fill("%R") == "stranger" and ns.Fill("%C") == "wanderer"
+    assert ns.Fill("%z") == "these parts" and ns.Fill("%g") == "friend"
+    g.myrace = "Orc"
+    assert ns.Fill("%h") == "home"
+    lua.execute(WORLD)
+    g.target = "Anduin"
+    lua.execute("targetplayer = false")      # an NPC: no race or class to mention
+    assert ns.Fill("%R") == "stranger" and ns.Fill("%C") == "wanderer"
+    lua.execute("targetplayer = true; zone = ''; function GetZoneText() return 'Elwynn Forest' end")
+    assert ns.Fill("%z") == "Elwynn Forest"                           # GetRealZoneText empty: GetZoneText
+    lua.execute("GetZoneText = nil; zone = nil")
+    assert ns.Fill("%z") == "these parts"
+    lua.execute("mysex = 3")
+    assert ns.Fill("%g") == "lass"
+    lua.execute("mysex = 1")
+    assert ns.Fill("%g") == "friend"
+    lua.execute("function UnitSex() error('no') end")                 # a client that errors: still a fallback
+    assert ns.Fill("%g") == "friend"
+
+
+def test_unknown_codes_are_left_as_written():
+    lua, g, ns = world()
+    assert ns.Fill("100%% sure, %x %Z %%t, 50% off, %") == "100%% sure, %x %Z %Anduin, 50% off, %"
+    assert ns.Fill("%q") == "%q" and ns.Fill(None) == ""
+
+
+def test_the_most_specific_variant_wins():
+    lua, g, ns = load()
+    line = lua.eval('{ text = "generic", variants = { ROGUE = "class", Dwarf = "race", ["Dwarf ROGUE"] = "both" } }')
+    cases = [("Dwarf", "ROGUE", "both"), ("Human", "ROGUE", "class"), ("Dwarf", "MAGE", "race"),
+             ("Human", "MAGE", "generic"), ("dwarf", "rogue", "both")]
+    for race, cls, want in cases:
+        g.myrace, g.myclass = race, cls
+        assert ns.Text(line) == want, (race, cls)
+    g.myrace, g.myclass = "Dwarf", "ROGUE"
+    ns.Say(line)
+    assert last_sent(g).text == "both"                                 # said, not just chosen
+    only_class = lua.eval('{ text = "generic", variants = { MAGE = "mage" } }')
+    g.myrace, g.myclass = "Gnome", "MAGE"
+    assert ns.Text(only_class) == "mage"
+    assert ns.Text(lua.eval('{ text = "t" }')) == "t"
+
+
+def test_variants_are_filled_too_and_race_class_filters_still_work():
+    lua, g, ns = load(saved_account=saved_wheel(
+        "{ text = 'a %t', variants = { Dwarf = 'dwarf %t in %h' }, fav = true }, { text = 'mage', class = { 'MAGE' } }"))
+    g.myrace, g.myclass, g.target = "Dwarf", "WARLOCK", "Anduin"
+    ns.Say(ns.Rings()[1].lines[1])
+    assert last_sent(g).text == "dwarf Anduin in Ironforge"
+    assert texts(ns.PoolFor(1)) == ["a %t"]                            # the MAGE-only line stays hidden
+
+
+# ---- the 255 limit
+
+def test_a_short_line_is_one_message():
+    lua, g, ns = load()
+    assert len(ns.Split("x" * 255)) == 1 and ns.Split("x" * 255)[1] == "x" * 255
+
+
+def test_a_long_line_splits_after_the_last_sentence_that_fits():
+    lua, g, ns = load()
+    s1 = "A" * 100 + "."
+    s2 = "B" * 100 + "!"
+    s3 = "C" * 80 + "?"
+    parts = ns.Split(" ".join([s1, s2, s3]))
+    assert len(parts) == 2 and parts[1] == s1 + " " + s2 and parts[2] == s3
+    assert all(len(parts[i]) <= 255 for i in (1, 2))
+
+
+def test_a_long_line_without_sentence_ends_splits_at_a_word_then_hard():
+    lua, g, ns = load()
+    words = " ".join(["word"] * 80)                                    # 399 chars, no full stops
+    parts = ns.Split(words)
+    assert len(parts) == 2 and len(parts[1]) <= 255 and len(parts[2]) <= 255
+    assert parts[1].endswith("word") and (parts[1] + " " + parts[2]) == words
+    blob = "x" * 400
+    parts = ns.Split(blob)
+    assert len(parts) == 2 and parts[1] == "x" * 255 and parts[2] == "x" * 145
+    assert len(ns.Split("y" * 900)) == 2 and len(ns.Split("y" * 900)[2]) <= 255   # never more than two
+
+
+def test_a_decimal_point_is_not_a_sentence_end():
+    lua, g, ns = load()
+    text = "A" * 150 + " is 3.5 times " + "B" * 60 + ". " + "C" * 50
+    parts = ns.Split(text)
+    assert parts[1].endswith("B" * 60 + ".") and parts[2] == "C" * 50
+
+
+LONG = ("First sentence that goes on for a while, " + "a" * 100 + ". Second sentence of equal weight, " + "b" * 100
+        + ". Third and final sentence, " + "c" * 40 + ".")
+
+
+def test_a_long_line_goes_out_as_two_messages_the_same_way():
+    lua, g, ns = load(saved_account=saved_wheel("{ text = '%s', fav = true }" % LONG))
+    g.group.party = True
+    fcw(g)
+    click(ns.slots[1]); click(ns.slots[2])
+    assert len(g.sent) == 2 and len(g.opened) == 0
+    assert [last_sent(g).chan, g.sent[1].chan] == ["PARTY", "PARTY"]    # the same channel logic for both
+    assert g.sent[1].text + " " + g.sent[2].text == LONG
+    assert all(len(g.sent[i].text) <= 255 for i in (1, 2))
+    assert g.sent[1].text.endswith("a" * 100 + ".")                     # split on the sentence end
+    g.runtimers()
+    assert len(g.opened) == 0                                           # both echoed: nothing in the chat box
+
+
+def test_a_long_line_is_split_after_filling_not_before():
+    lua, g, ns = load()
+    lua.execute(WORLD)
+    g.target = "Anduin"
+    text = ("%t! " * 3).strip() + " " + "x" * 225 + ". Tail with %n."
+    parts = ns.Split(ns.Fill(text))
+    assert len(parts) == 2 and parts[2] == "Tail with Thorgrimsson."
+
+
+def test_if_the_first_half_falls_to_the_chat_box_the_second_follows_it_there():
+    lua, g, ns = load(saved_account=saved_wheel("{ text = '%s', fav = true }" % LONG))
+    g.echo = False
+    fcw(g)
+    click(ns.slots[1]); click(ns.slots[2])
+    g.runtimers()                                                       # no echo: WoW dropped them
+    assert len(g.opened) == 1 and g.opened[1].startswith("/s First sentence")
+    first = g.opened[1][3:]
+    assert LONG.startswith(first)
+    g.fire("CHAT_MSG_SAY", first, "Me")                                 # the player pressed Enter on the first
+    assert len(g.opened) == 2 and g.opened[2] == "/s " + LONG[len(first):].lstrip()
+    g.fire("CHAT_MSG_SAY", g.opened[2][3:], "Me")
+    assert len(g.opened) == 2                                           # nothing more queued
+
+
+def test_send_chat_mode_queues_the_second_half_for_the_chat_box_too():
+    lua, g, ns = load(saved_account=saved_wheel("{ text = '%s', fav = true }" % LONG))
+    fcw(g, "send chat")
+    fcw(g)
+    click(ns.slots[1]); click(ns.slots[2])
+    assert len(g.sent) == 0 and len(g.opened) == 1
+    g.fire("CHAT_MSG_SAY", g.opened[1][3:], "Me")
+    assert len(g.opened) == 2 and g.opened[1][3:] + " " + g.opened[2][3:] == LONG
+
+
+def test_a_blocked_first_half_hands_both_to_the_chat_box_in_order():
+    lua, g, ns = load(saved_account=saved_wheel("{ text = '%s', fav = true }" % LONG))
+    g.echo = False
+    fcw(g)
+    click(ns.slots[1]); click(ns.slots[2])
+    g.fire("ADDON_ACTION_BLOCKED", "ForgeChatWheel", "SendChatMessage()")
+    assert len(g.opened) == 1 and g.opened[1].startswith("/s First")
+    g.runtimers()
+    assert len(g.opened) == 1                                           # the timers don't repeat it
+
+
+def test_a_new_pick_drops_a_stale_queued_half():
+    lua, g, ns = load(saved_account=saved_wheel("{ text = '%s', fav = true }, { text = 'short', fav = true }" % LONG))
+    fcw(g, "send chat")
+    fcw(g)
+    click(ns.slots[1]); click(ns.slots[2])
+    fcw(g)
+    click(ns.slots[1]); click(ns.slots[3])
+    g.fire("CHAT_MSG_SAY", g.opened[1][3:], "Me")
+    assert len(g.opened) == 2 and g.opened[2] == "/s short"
+
+
+# ---- labels
+
+def test_the_slot_shows_the_label_and_the_preview_the_full_filled_text():
+    lua, g, ns = world()
+    fcw(g)
+    click(ns.slots[1])
+    ns.Select(2)
+    full = ns.preview.text
+    assert ns.slots[2].label.text == "Well met"
+    assert "Well met, Anduin! It's good to see a friendly face out here in Eastern Plaguelands Hold" in full
+    assert "a blade at me." in full and "<target>" not in full
+
+
+def test_a_line_without_a_label_shows_the_start_of_its_text_on_the_slot():
+    lua, g, ns = load(saved_account=saved_wheel(
+        "{ text = 'Short one', fav = true }, "
+        "{ text = 'This text is much longer than any slot has room for, truly', fav = true }, "
+        "{ label = 'Named', text = 'Hidden words', fav = true }, { text = '', emote = 'WAVE', fav = true }"))
+    fcw(g)
+    click(ns.slots[1])
+    assert ns.slots[2].label.text == "Short one"
+    got = ns.slots[3].label.text
+    assert got == "This text is much longer..." and len(got) <= 31
+    assert ns.slots[4].label.text == "Named" and ns.slots[5].label.text == "/wave"
+
+
+def test_a_yell_line_keeps_its_prefix_with_a_label():
+    lua, g, ns = load()
+    fcw(g)
+    click(ns.slots[ring_index(ns, "Rallies")])
+    assert ns.slots[2].label.text == "|cffff6060Yell:|r For the Alliance"
+
+
+# ---- every shipped line, worst case
+
+def test_every_built_in_line_fits_for_every_race_and_class_even_with_long_names():
+    lua, g, ns = load()
+    lua.execute(WORLD)
+    lua.execute('target = "Abcdefghijkl"; myname = "Mnopqrstuvwx"; targetrace = "Night Elf"; targetclass = "Warlock"; '
+                'zone = "The Eastern Plaguelands Hold"')
+    # %r and %c come from UnitRace / UnitClass first returns: the longest real ones
+    seen = 0
+    for race, rtoken in (("Dwarf", "Dwarf"), ("Gnome", "Gnome"), ("Human", "Human"), ("Night Elf", "NightElf")):
+        for cls, ctoken in (("Paladin", "PALADIN"), ("Mage", "MAGE"), ("Warlock", "WARLOCK"),
+                            ("Warrior", "WARRIOR"), ("Hunter", "HUNTER"), ("Rogue", "ROGUE")):
+            lua.execute('function UnitRace(u) if u == "target" then return targetrace, "NightElf" end return "%s", "%s" end '
+                        'function UnitClass(u) if u == "target" then return targetclass, "WARLOCK" end return "%s", "%s" end'
+                        % (race, rtoken, cls, ctoken))
+            g.myrace, g.myclass = rtoken, ctoken
+            for i in range(1, len(ns.LINES)):
+                ring = ns.LINES[i]
+                for j in range(1, len(ring.lines) + 1):
+                    line = ring.lines[j]
+                    if not ns.Fits(line):
+                        continue
+                    text = ns.Spoken(line)
+                    assert "%" not in text, (ring.name, line.label, text)
+                    assert len(text) <= 510, (ring.name, line.label, rtoken, ctoken, len(text))
+                    parts = ns.Split(text)
+                    assert 1 <= len(parts) <= 2 and all(len(parts[k]) <= 255 for k in range(1, len(parts) + 1)), \
+                        (ring.name, line.label, rtoken, ctoken)
+                    if len(parts) == 2:
+                        assert parts[1][-1] in ".!?", (ring.name, line.label, rtoken, ctoken, parts[1][-20:])
+                        assert len(parts[1]) + len(parts[2]) >= len(text) - 1, (ring.name, line.label)
+                    seen += 1
+    assert seen > 4 * 6 * 150
+
+
+def test_built_in_lines_are_in_character_length():
+    """Lines are full sentences (about 70-220 letters); a few Group lines are short on purpose."""
+    lua, g, ns = load()
+    short = []
+    for i in range(1, len(ns.LINES)):
+        ring = ns.LINES[i]
+        for j in range(1, len(ring.lines) + 1):
+            line = ring.lines[j]
+            texts_ = [line.text] + ([line.variants[k] for k in line.variants.keys()] if line.variants is not None else [])
+            for t in texts_:
+                assert len(t) <= 230, (ring.name, line.label, len(t))
+                if len(t) < 70:
+                    short.append((ring.name, line.label))
+    assert all(name == "Group" for name, _ in short) and 2 <= len(short) <= 4, short
+
+
+def test_the_toc_version_is_1_4_0_and_help_documents_the_placeholders():
+    toc = (ROOT / "ForgeChatWheel" / "ForgeChatWheel.toc").read_text()
+    assert "## Version: 1.4.0" in toc
+    lua, g, ns = load()
+    fcw(g, "help")
+    out = "\n".join(str(v) for v in g.printed.values())
+    for code in ("%t", "%n", "%r", "%c", "%R", "%C", "%z", "%g", "%h"):
+        assert code in out, code
+    header = (ROOT / "ForgeChatWheel" / "Lines.lua").read_text().split("local _, ns")[0]
+    for code in ("%t", "%n", "%r", "%c", "%R", "%C", "%z", "%g", "%h", "variants", "label"):
+        assert code in header, code

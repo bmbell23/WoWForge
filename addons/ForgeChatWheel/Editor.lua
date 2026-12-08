@@ -79,7 +79,7 @@ end
 
 -- ---------------------------------------------------------------- the panel
 
-local W, H, LEFT_W = 810, 560, 170
+local W, H, LEFT_W = 1030, 560, 170
 local panel = CreateFrame("Frame", "ForgeChatWheelEditor", UIParent)
 panel:SetSize(W, H)
 panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
@@ -168,7 +168,7 @@ at(ed.delRing.frame, panel, 12 + half + GAP, leftY - 2 * (BTN_H + GAP))
 
 -- Right: the selected ring's lines.
 local RX = 12 + LEFT_W + 14
-local FAV_W, TEXT_W, CHAN_W, EMOTE_W, WHO_W, SMALL_W = 50, 180, 58, 66, 84, 44
+local FAV_W, LABEL_W, TEXT_W, CHAN_W, EMOTE_W, WHO_W, SMALL_W = 50, 130, 270, 58, 66, 84, 44
 ed.note = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 ed.note:SetPoint("TOPLEFT", panel, "TOPLEFT", RX, -54)
 ed.note:SetText("")
@@ -197,8 +197,27 @@ for j = 1, ROWS do
     at(row.fav.frame, row.frame, 0, 0)
     local X0 = FAV_W + GAP
 
+    -- The short name on the wheel's slot (2-4 words, 24 letters at most).
+    row.label = editbox(row.frame, LABEL_W, BTN_H, 24)
+    at(row.label, row.frame, X0, 0)
+    row.label:SetScript("OnEnterPressed", function(self)
+        local text = string.gsub(string.gsub(self:GetText() or "", "^%s+", ""), "%s+$", "")
+        self:ClearFocus()
+        mutate(function(rs)
+            local line = lineOf(rs, j)
+            if line then line.label = (text ~= "") and text or nil end
+        end)
+    end)
+    X0 = X0 + LABEL_W + GAP
+
     row.text = editbox(row.frame, TEXT_W, BTN_H, 255)
     at(row.text, row.frame, X0, 0)
+
+    -- Lines with variants (Lines.lua only) say so; typing here edits the generic text.
+    row.note = row.text:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.note:SetPoint("BOTTOMRIGHT", row.text, "BOTTOMRIGHT", -4, 1)
+    row.note:SetTextColor(GREY[1], GREY[2], GREY[3])
+    row.note:SetText("")
     row.text:SetScript("OnEnterPressed", function(self)
         local text = self:GetText() or ""
         self:ClearFocus()
@@ -232,7 +251,7 @@ for j = 1, ROWS do
         end)
     end)
     -- Escape on a box drops what was typed.
-    for _, box in ipairs({ row.text, row.emote }) do
+    for _, box in ipairs({ row.label, row.text, row.emote }) do
         box:SetScript("OnEscapePressed", function(self) self:ClearFocus(); refresh() end)
     end
 
@@ -310,8 +329,8 @@ local hint = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 hint:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 244, 12)  -- between Restore and Close
 hint:SetWidth(W - 244 - 120 - 24)
 hint:SetJustifyH("LEFT")
-hint:SetText("Press Enter in a box to save it.  %t = your target's name.  Emote: WAVE, BOW...  "
-    .. "Who: Everyone, then your race, then your class. The wheel shows Random, then your favourites.")
+hint:SetText("Press Enter in a box to save it.  Label = the wheel slot's name.  %t target, %n me, %r race, %c class, "
+    .. "%R %C target's, %z zone, %g lad/lass, %h home.  Emote: WAVE, BOW...  Who: Everyone, your race, your class.")
 
 -- Bottom bar.
 ed.restore = button(panel, 220, BTN_H, "Restore built-in lines", function()
@@ -375,7 +394,10 @@ function refresh()
             paint(row.fav.bg, line.fav and PICKED or BUTTON, 1)
             local fc = line.fav and GOLD or GREY
             row.fav.label:SetTextColor(fc[1], fc[2], fc[3])
+            row.label:SetText(line.label or "")
             row.text:SetText(line.text or "")
+            local nv = ns.VariantCount and ns.VariantCount(line) or 0
+            row.note:SetText(nv > 0 and string.format("+%d variant%s", nv, nv == 1 and "" or "s") or "")
             row.chan.label:SetText(line.chan and (CHAN_LABEL[string.upper(line.chan)] or line.chan) or "Auto")
             row.emote:SetText(line.emote and string.upper(line.emote) or "")
             row.who.label:SetText(whoText(line))

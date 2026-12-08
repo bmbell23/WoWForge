@@ -67,11 +67,12 @@ def test_buttons_are_touch_sized():
 def test_editing_a_line_text_saves_into_the_saved_variables():
     lua, g, ns, ed = opened()
     row = ed.rows[1]
-    assert row.text.GetText(row.text) == "Well met, %t!"
+    original = ns.LINES[1].lines[1].text
+    assert row.text.GetText(row.text) == original and original.startswith("Well met, %t!")
     type_into(row.text, "Hello, %t!")
     assert saved(g)[1].lines[1].text == "Hello, %t!"
     assert ns.Rings()[1].lines[1].text == "Hello, %t!"
-    assert ns.LINES[1].lines[1].text == "Well met, %t!"  # built-in untouched
+    assert ns.LINES[1].lines[1].text == original  # built-in untouched
 
 
 def test_an_edit_redraws_the_wheel_when_open():
@@ -79,8 +80,11 @@ def test_an_edit_redraws_the_wheel_when_open():
     fcw(g)  # open the wheel
     select_ring(ed, 1)
     ns.slots[1].scripts.OnClick(ns.slots[1], "LeftButton")  # into ring 1
-    type_into(ed.rows[1].text, "Changed")
+    type_into(ed.rows[1].label, "Changed")
     assert ns.slots[2].label.text == "Changed"       # slot 1 is Random; line 1 is the first favourite
+    type_into(ed.rows[1].label, "")                  # no label: the slot shows the start of the text
+    type_into(ed.rows[1].text, "Changed text")
+    assert ns.slots[2].label.text == "Changed text"
 
 
 def test_blank_text_is_stored_as_nothing():
@@ -94,7 +98,7 @@ def test_escape_in_a_box_drops_the_typing():
     row = ed.rows[1]
     row.text.SetText(row.text, "half typed")
     row.text.scripts.OnEscapePressed(row.text)
-    assert row.text.GetText(row.text) == "Well met, %t!"
+    assert row.text.GetText(row.text) == ns.LINES[1].lines[1].text
     assert saved(g) is False
 
 
@@ -133,11 +137,12 @@ def test_move_up_and_down():
     tap(ed.prev); tap(ed.prev)
     tap(ed.rows[2].up)
     lines = saved(g)[1].lines
-    assert lines[1].text == "Light be with you, %t." and lines[2].text == "Well met, %t!"
-    assert ed.rows[1].text.GetText(ed.rows[1].text) == "Light be with you, %t."
+    first, second = ns.LINES[1].lines[1].text, ns.LINES[1].lines[2].text
+    assert lines[1].text == second and lines[2].text == first
+    assert ed.rows[1].text.GetText(ed.rows[1].text) == second
     tap(ed.rows[1].down)
-    assert lines[1].text == "Well met, %t!" and lines[2].text == "Light be with you, %t."
-    assert ns.LINES[1].lines[1].text == "Well met, %t!"
+    assert lines[1].text == first and lines[2].text == second
+    assert ns.LINES[1].lines[1].text == first
 
 
 def test_delete_a_line():
@@ -145,16 +150,16 @@ def test_delete_a_line():
     n = len(ns.LINES[1].lines)
     tap(ed.rows[1].remove)
     lines = saved(g)[1].lines
-    assert len(lines) == n - 1 and lines[1].text == "Light be with you, %t."
+    assert len(lines) == n - 1 and lines[1].text == ns.LINES[1].lines[2].text
     assert len(ns.LINES[1].lines) == n
     tap(ed.next); tap(ed.next)                                    # the last page is one row shorter now
-    assert ed.rows[n - 1 - 20].frame.shown and not ed.rows[n - 20].frame.shown
+    assert ed.rows[n - 1 - 20].frame.shown and not ed.rows[n - 20].frame.shown and (n - 20) > 1
 
 
 def test_the_editor_lists_every_line_a_page_at_a_time():
     lua, g, ns, ed = opened()
     n = len(ns.LINES[1].lines)
-    assert n == 28 and ed.pageText.text == "page 1/3"
+    assert n == 26 and ed.pageText.text == "page 1/3"
     assert all(ed.rows[j].frame.shown for j in range(1, 11)) and 11 not in ed.rows
     assert not ed.prev.enabled and ed.next.enabled
     assert ed.rows[10].text.GetText(ed.rows[10].text) == ns.LINES[1].lines[10].text
@@ -163,8 +168,8 @@ def test_the_editor_lists_every_line_a_page_at_a_time():
     assert ed.rows[1].text.GetText(ed.rows[1].text) == ns.LINES[1].lines[11].text
     tap(ed.next)
     assert ed.pageText.text == "page 3/3" and not ed.next.enabled
-    assert ed.rows[8].frame.shown and not ed.rows[9].frame.shown and not ed.rows[10].frame.shown
-    assert ed.rows[8].text.GetText(ed.rows[8].text) == ns.LINES[1].lines[28].text
+    assert ed.rows[6].frame.shown and not ed.rows[7].frame.shown and not ed.rows[10].frame.shown
+    assert ed.rows[6].text.GetText(ed.rows[6].text) == ns.LINES[1].lines[26].text
     tap(ed.next)                                                  # a stray tap does nothing
     assert ed.pageText.text == "page 3/3"
     tap(ed.prev); tap(ed.prev)
@@ -185,7 +190,7 @@ def test_edits_on_a_later_page_hit_the_right_line():
     tap(ed.rows[1].up)                                            # line 11 swaps with 10, across the page edge
     assert saved(g)[1].lines[10].text == ns.LINES[1].lines[11].text
     tap(ed.rows[2].remove)
-    assert len(saved(g)[1].lines) == 27
+    assert len(saved(g)[1].lines) == 25
     assert ed.pageText.text == "page 2/3"
 
 
@@ -195,7 +200,7 @@ def test_changing_ring_goes_back_to_page_one_and_a_short_page_is_clamped():
     select_ring(ed, 2)
     assert ed.pageText.text == "page 1/3"
     tap(ed.next); tap(ed.next)
-    for _ in range(8):
+    for _ in range(len(ns.LINES[2].lines) - 20):
         tap(ed.rows[1].remove)                                    # empty the last page
     assert ed.pageText.text == "page 2/2" and ed.rows[10].frame.shown
 
@@ -205,16 +210,17 @@ def test_add_line_goes_on_the_list_not_the_wheel_and_shows_the_new_row():
     wheel = len(ns.LinesFor(1))
     tap(ed.add)
     lines = saved(g)[1].lines
-    assert len(lines) == 29 and lines[29].text == "New line" and lines[29].fav is None
+    assert len(lines) == 27 and lines[27].text == "New line" and lines[27].fav is None
     assert len(ns.LinesFor(1)) == wheel
-    assert ed.pageText.text == "page 3/3" and ed.rows[9].text.GetText(ed.rows[9].text) == "New line"
-    assert ed.rows[9].fav.label.text == "-"
-    assert len(ns.LINES[1].lines) == 28
+    assert ed.pageText.text == "page 3/3" and ed.rows[7].text.GetText(ed.rows[7].text) == "New line"
+    assert ed.rows[7].fav.label.text == "-"
+    assert ed.rows[7].label.GetText(ed.rows[7].label) == ""
+    assert len(ns.LINES[1].lines) == 26
 
 
 def test_the_list_holds_two_hundred_lines():
     lua, g, ns, ed = opened()
-    for _ in range(200 - 28):
+    for _ in range(200 - 26):
         tap(ed.add)
     assert len(saved(g)[1].lines) == 200 and not ed.add.enabled
     assert ed.pageText.text == "page 20/20" and ed.rows[10].frame.shown
@@ -227,16 +233,16 @@ def test_fav_button_toggles_a_line_on_and_off_the_wheel():
     lua, g, ns, ed = opened()
     fav = ed.rows[2].fav                                          # "Light be with you": a favourite
     assert fav.label.text == "Fav" and ed.rows[3].fav.label.text == "-"
-    assert "Favourites: 7 of 11 slots" in ed.favs.text
+    assert "Favourites: 8 of 11 slots" in ed.favs.text
     wheel = len(ns.LinesFor(1))
     tap(fav)
     assert saved(g)[1].lines[2].fav is None and fav.label.text == "-"
-    assert "Favourites: 6 of 11 slots" in ed.favs.text and len(ns.LinesFor(1)) == wheel - 1
+    assert "Favourites: 7 of 11 slots" in ed.favs.text and len(ns.LinesFor(1)) == wheel - 1
     tap(ed.rows[3].fav)
     tap(ed.rows[3].fav)
     tap(ed.rows[3].fav)
     assert saved(g)[1].lines[3].fav is True and ed.rows[3].fav.label.text == "Fav"
-    assert "Favourites: 7 of 11 slots" in ed.favs.text
+    assert "Favourites: 8 of 11 slots" in ed.favs.text
     assert ns.LINES[1].lines[2].fav is True and ns.LINES[1].lines[3].fav is None  # built-in untouched
 
 
@@ -244,8 +250,8 @@ def test_the_favourite_count_is_for_this_character_and_warns_past_eleven():
     lua, g, ns, ed = opened()
     g.myrace, g.myclass = "Dwarf", "PALADIN"
     select_ring(ed, 1)
-    assert "Favourites: 9 of 11 slots" in ed.favs.text
-    for j in (3, 5, 7):
+    assert "Favourites: 8 of 11 slots" in ed.favs.text
+    for j in (3, 5, 7, 8):
         tap(ed.rows[j].fav)
     assert "Favourites: 12 of 11 slots" in ed.favs.text and "extras" in ed.favs.text
 
@@ -307,7 +313,7 @@ def test_selected_ring_is_highlighted():
     select_ring(ed, 2)
     assert ed.rings[2].bg.color[1] > ed.rings[1].bg.color[1]
     assert ed.rings[2].label.color[3] == pytest.approx(0)  # gold
-    assert ed.rows[1].text.GetText(ed.rows[1].text) == "Safe travels, %t."
+    assert ed.rows[1].text.GetText(ed.rows[1].text) == ns.LINES[2].lines[1].text
 
 
 def test_restore_built_in_lines_asks_nothing():
@@ -363,12 +369,16 @@ def test_who_button_cycles_everyone_race_class_everyone():
 
 
 def test_the_editor_shows_filtered_lines_that_the_wheel_hides():
-    lua, g, ns, ed = opened()  # a Draenei Shaman: the Dwarf line isn't on their wheel
+    lua, g, ns, ed = opened()  # a Draenei Shaman: the Dwarf rally isn't on their wheel
+    select_ring(ed, 4)
     tap(ed.next)                                               # the Dwarf line is further down the list
-    dwarf = next(j for j in range(1, 11) if ed.rows[j].text.GetText(ed.rows[j].text).startswith("Well met, %t! Bless me beard"))
+    dwarf = next(j for j in range(1, 11) if ed.rows[j].label.GetText(ed.rows[j].label) == "For Khaz Modan")
     assert ed.rows[dwarf].who.label.text == "Dwarf"
-    assert "Well met, %t! Bless me beard, good to see ye." not in [
-        ns.LinesFor(1)[i].text for i in range(1, len(ns.LinesFor(1)) + 1)]
+    assert "Stone and steel" not in "".join(t or "" for t in texts_of(ns.PoolFor(4)))
+
+
+def texts_of(lines):
+    return [lines[i].text for i in range(1, len(lines) + 1)]
 
 
 def test_the_panel_uses_charcoal_and_bronze_not_blue():
@@ -384,3 +394,46 @@ def test_the_dialog_background_is_optional():
     ns.CloseEditor(); ns.OpenEditor()
     skins = [f for f in g.allframes.values() if f.texture == "Interface\\DialogFrame\\UI-DialogBox-Background-Dark"]
     assert skins and not any(f.shown for f in skins)
+
+
+# ---------------------------------------------------------------- labels and variants
+
+def test_the_label_box_saves_a_trimmed_label_and_blank_clears_it():
+    lua, g, ns, ed = opened()
+    row = ed.rows[3]                                           # "Fellow traveller"
+    assert row.label.GetText(row.label) == "Fellow traveller"
+    type_into(row.label, "  Short name  ")
+    assert saved(g)[1].lines[3].label == "Short name"
+    assert ns.LINES[1].lines[3].label == "Fellow traveller"    # built-in untouched
+    assert saved(g)[1].lines[3].text == ns.LINES[1].lines[3].text
+    type_into(row.label, "")
+    assert saved(g)[1].lines[3].label is None
+
+
+def test_the_label_box_holds_24_letters_and_escape_drops_typing():
+    src = (ROOT / "ForgeChatWheel" / "Editor.lua").read_text()
+    assert "editbox(row.frame, LABEL_W, BTN_H, 24)" in src
+    lua, g, ns, ed = opened()
+    row = ed.rows[1]
+    row.label.SetText(row.label, "half typed")
+    row.label.scripts.OnEscapePressed(row.label)
+    assert row.label.GetText(row.label) == "Well met" and saved(g) is False
+
+
+def test_rows_with_variants_say_so_and_editing_changes_only_the_generic_text():
+    lua, g, ns, ed = opened()
+    assert ed.rows[1].note.text == "+5 variants"                # Well met: ROGUE WARLOCK PALADIN Dwarf Gnome
+    assert ed.rows[3].note.text == ""                          # no variants
+    type_into(ed.rows[1].text, "Hi, %t!")
+    line = saved(g)[1].lines[1]
+    assert line.text == "Hi, %t!" and len(list(line.variants.keys())) == 5
+    assert ed.rows[1].note.text == "+5 variants"
+
+
+def test_the_editor_is_wide_enough_for_the_label_column():
+    src = (ROOT / "ForgeChatWheel" / "Editor.lua").read_text()
+    assert "W, H, LEFT_W = 1030, 560, 170" in src
+    lua, g, ns, ed = opened()
+    assert ed.rows[1].label.w == 130 and ed.rows[1].text.w == 270
+    for j in (1, 2):
+        assert ed.rows[j].label.point[4] < ed.rows[j].text.point[4] < ed.rows[j].chan.frame.point[4]
