@@ -29,11 +29,17 @@ function Frame:RegisterEvent(e) self.events[e] = true end
 function Frame:SetText(s) self.text = s end
 function Frame:SetTextColor(r, g, b) self.color = { r, g, b } end
 function Frame:CreateFontString() return newframe() end
-function Frame:GetPoint() return "BOTTOM", nil, "BOTTOM", 10.4, 60.6 end
-function newframe() return setmetatable({ scripts = {}, hooks = {}, events = {}, shown = true }, Frame) end
-function CreateFrame(_, name) local f = newframe(); if name then _G[name] = f end; return f end
-UIParent = newframe()
-MainMenuExpBar = newframe()
+function Frame:SetAlpha(a) self.alpha = a end
+function Frame:ClearAllPoints() self.point = nil end
+function Frame:SetPoint(p, rel, rp, x, y) self.point = { p, rel, rp, x, y } end
+function Frame:GetName() return self.name end
+function Frame:GetChildren() return unpack(rawget(self, "children") or {}) end
+function Frame:GetRegions() return end
+function newframe(name) return setmetatable({ scripts = {}, hooks = {}, events = {}, shown = true, alpha = 1, name = name }, Frame) end
+function CreateFrame(_, name) local f = newframe(name); if name then _G[name] = f end; return f end
+UIParent = newframe("UIParent")
+MainMenuExpBar = newframe("MainMenuExpBar")
+function GetMouseFocus() return mouseover end
 SlashCmdList = {}
 function UnitLevel() return state.level end
 function UnitXP() return state.xp end
@@ -100,14 +106,78 @@ def test_hidden_at_max_level():
     assert not ns.frame.shown
 
 
-def test_hides_blizzard_bar_and_keeps_it_hidden():
+def test_rides_on_the_xp_bar_which_goes_invisible_not_hidden():
     lua, g, ns = load()
-    assert not g.MainMenuExpBar.shown
+    bar = g.MainMenuExpBar
+    assert ns.frame.point[1] == "CENTER" and ns.frame.point[2].name == bar.name
+    assert bar.shown and bar.alpha == 0  # still a real, movable frame
+    g.SlashCmdList.FORGEXP("blizz")
+    assert bar.alpha == 1 and ns.frame.point[2].name == bar.name  # text stays on top
+    g.SlashCmdList.FORGEXP("blizz")
+    assert bar.alpha == 0
+
+
+def test_no_mover_of_its_own():
+    lua, g, ns = load()
+    assert "locked" not in [k for k in ns.db.profile.keys()]
+    g.SlashCmdList.FORGEXP("unlock")
+    assert any("move it by moving the XP bar" in line for line in g.printed.values())
+    assert ns.frame.point[2].name == g.MainMenuExpBar.name
+
+
+def test_waits_out_combat_before_re_anchoring():
+    lua, g, ns = load()
+    lua.execute('MyBar = newframe("MyBar"); mouseover = MyBar; function InCombatLockdown() return incombat end')
+    g.incombat = True
+    g.SlashCmdList.FORGEXP("frame")
+    assert ns.frame.point[2].name == "MainMenuExpBar"
+    g.incombat = False
+    g.fire("PLAYER_REGEN_ENABLED")
+    assert ns.frame.point[2].name == "MyBar"
+
+
+def test_follows_the_bar_when_it_hides():
+    lua, g, ns = load()
+    g.MainMenuExpBar.shown = False
+    g.MainMenuExpBar.hooks.OnHide(g.MainMenuExpBar)
+    assert not ns.frame.shown
     g.MainMenuExpBar.shown = True
     g.MainMenuExpBar.hooks.OnShow(g.MainMenuExpBar)
-    assert not g.MainMenuExpBar.shown
-    g.SlashCmdList.FORGEXP("blizz")
-    assert g.MainMenuExpBar.shown
+    assert ns.frame.shown
+
+
+def test_newer_status_bar_container_wins_and_keeps_edit_mode_highlight():
+    lua = lua51.LuaRuntime(unpack_returned_tuples=True)
+    lua.execute(STUB)
+    lua.execute("""
+      MainStatusTrackingBarContainer = newframe("MainStatusTrackingBarContainer")
+      local c = MainStatusTrackingBarContainer
+      c.Selection = newframe(); c.bar = newframe(); c.children = { c.Selection, c.bar }
+    """)
+    g = lua.globals()
+    ns = lua.table()
+    for f in ("lib/ForgeDB.lua", "ForgeXP/ForgeXP.lua"):
+        lua.execute("return loadstring(...)", (ROOT / f).read_text())("ForgeXP", ns)
+    g.fire("ADDON_LOADED", "ForgeXP")
+    g.fire("PLAYER_ENTERING_WORLD")
+    c = g.MainStatusTrackingBarContainer
+    assert ns.frame.point[2].name == c.name
+    assert c.bar.alpha == 0 and c.Selection.alpha == 1 and c.alpha == 1
+
+
+def test_frame_command_attaches_to_the_hovered_bar():
+    lua, g, ns = load()
+    lua.execute('MyBar = newframe("MyBar"); mouseover = MyBar')
+    g.SlashCmdList.FORGEXP("frame")
+    assert ns.db.profile.anchor == "MyBar"
+    assert ns.frame.point[2].name == g.MyBar.name and g.MyBar.alpha == 0
+    assert g.MainMenuExpBar.alpha == 1  # the old host is handed back
+    g.SlashCmdList.FORGEXP("frame auto")
+    assert ns.db.profile.anchor is None and ns.frame.point[2].name == g.MainMenuExpBar.name
+    assert g.MyBar.alpha == 1
+    lua.execute("mouseover = nil")
+    g.SlashCmdList.FORGEXP("frame")
+    assert "hover the XP bar" in g.printed[len(g.printed)]
 
 
 def test_settings_account_wide_by_default():
@@ -167,7 +237,7 @@ def test_download_routes(client):
     assert idx[0]["name"] == "ForgeXP" and idx[0]["zip"] == "/addons/ForgeXP.zip"
     r = client.get("/addons/ForgeXP.zip")
     assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
-    assert "ForgeXP-1.0.0.zip" in r.headers["content-disposition"]
+    assert "ForgeXP-1.1.0.zip" in r.headers["content-disposition"]
     ps = client.get("/addons/install.ps1").text
     assert "__WOWFORGE__" not in ps and "/addons/index.json" in ps
     assert client.get("/addons/Nope.zip").status_code == 404
