@@ -62,8 +62,14 @@ Each of these cost a round trip with Brandon in game. `lib/ForgeUI.lua` does the
 6. **Match the client's look**: colours come from Blizzard's own (`0.00, 0.39, 0.88` XP blue,
    `0.58, 0.00, 0.55` XP purple), and they're **constants, not settings**. ForgeDB saves defaults
    into SavedVariables, so a colour in `DEFAULTS` gets stuck at its first value forever (#22).
-7. **Never write fields onto Blizzard frames** (taint). Keep our state in local tables.
-8. **Ship check**: after a merge, the deploy takes a minute or two. The installer prints
+7. **Hiding means hiding every layer, and re-checking**: hide the container *and* the frame
+   inside it (either can be shown or re-parented on its own), and call `UI.EnforceHidden()` on
+   `UI.INTERACTION_EVENTS` with `UI.NowAndSoon` (faders act a beat after the event). The minimap
+   popped back after NPC talk until we did (#25).
+8. **Ship a `/<cmd> debug`** for anything that fights other addons: `UI.SetDebug` prints who
+   showed a kept-hidden frame (`debugstack`), so "it still happens" is fixed in one round trip.
+9. **Never write fields onto Blizzard frames** (taint). Keep our state in local tables.
+10. **Ship check**: after a merge, the deploy takes a minute or two. The installer prints
    `old -> new` per addon. `unchanged` right after a merge means the deploy hasn't finished yet:
    check `/addons`, then run it again.
 

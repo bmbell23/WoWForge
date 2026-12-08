@@ -28,6 +28,52 @@ def fmm(g, cmd=""):
 def test_hidden_from_login():
     lua, g, ns = load()
     assert not g.MinimapCluster.shown
+    assert not g.Minimap.shown  # the map itself too, not just its container (#25)
+
+
+def test_map_shown_on_its_own_is_hidden_again():
+    lua, g, ns = load()
+    g.Minimap.Show(g.Minimap)  # e.g. a fader showing Minimap directly
+    assert not g.Minimap.shown
+
+
+def test_map_moved_out_of_the_hidden_cluster_is_hidden_again():
+    lua, g, ns = load()
+    g.Minimap.shown = True            # shown without an OnShow we could see
+    g.Minimap.SetParent(g.Minimap, g.UIParent)
+    assert not g.Minimap.shown
+
+
+@pytest.mark.parametrize("event", ["GOSSIP_CLOSED", "QUEST_FINISHED", "MERCHANT_CLOSED",
+                                   "PLAYER_INTERACTION_MANAGER_FRAME_HIDE"])
+def test_npc_interaction_rechecks_now_and_a_moment_later(event):
+    lua, g, ns = load()
+    g.MinimapCluster.shown = True     # popped back by something we didn't see
+    g.fire(event)
+    assert not g.MinimapCluster.shown
+    g.MinimapCluster.shown = True     # a fader that acts a beat after the event
+    g.runtimers()
+    assert not g.MinimapCluster.shown
+
+
+def test_npc_interaction_leaves_a_shown_minimap_alone():
+    lua, g, ns = load()
+    fmm(g, "show")
+    g.fire("GOSSIP_CLOSED")
+    g.runtimers()
+    assert g.MinimapCluster.shown and g.Minimap.shown
+
+
+def test_debug_names_who_showed_it():
+    lua, g, ns = load()
+    fmm(g, "debug")
+    g.MinimapCluster.Show(g.MinimapCluster)
+    out = "\n".join(g.printed.values())
+    assert "MinimapCluster was shown" in out and "Fader.lua:42" in out
+    fmm(g, "debug")
+    n = len(g.printed)  # the "debug off" line
+    g.MinimapCluster.Show(g.MinimapCluster)
+    assert len(g.printed) == n and not g.MinimapCluster.shown
 
 
 def test_stays_hidden_whatever_calls_show():
@@ -117,7 +163,7 @@ def test_frame_command_moves_to_the_hovered_frame_and_releases_the_old_one():
     g.MinimapCluster.Show(g.MinimapCluster)
     assert g.MinimapCluster.shown  # no longer kept hidden
     fmm(g, "frame auto")
-    assert ns.db.profile.anchor is None and not g.MinimapCluster.shown and g.Minimap.shown
+    assert ns.db.profile.anchor is None and not g.MinimapCluster.shown and not g.Minimap.shown
     lua.execute("mouseover = nil")
     fmm(g, "frame")
     assert "hover it" in g.printed[len(g.printed)]
@@ -128,8 +174,9 @@ def test_switching_profile_releases_a_picked_frame():
     lua.execute("mouseover = Minimap")
     fmm(g, "frame")
     assert not g.Minimap.shown
-    fmm(g, "reset")  # anchor back to default: Minimap must be handed back
-    assert g.Minimap.shown and not g.MinimapCluster.shown
+    assert g.MinimapCluster.shown  # the cluster was handed back
+    fmm(g, "reset")  # anchor back to default: both kept hidden again
+    assert not g.Minimap.shown and not g.MinimapCluster.shown
 
 
 def test_new_client_mouse_api():

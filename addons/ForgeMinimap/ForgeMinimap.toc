@@ -2,7 +2,7 @@
 ## Title: |cff3fa0ffForge|rMinimap
 ## Notes: The minimap stays hidden (through zoning, cinematics and reloads) until you toggle it with a keybind or /fmm.
 ## Author: Wren (WoWForge)
-## Version: 1.0.0
+## Version: 1.0.1
 ## SavedVariables: ForgeMinimapDB
 ## SavedVariablesPerCharacter: ForgeMinimapCharDB
 
