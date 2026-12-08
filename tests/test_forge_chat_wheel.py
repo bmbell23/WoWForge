@@ -192,7 +192,7 @@ def test_prev_wraps_around():
     fcw(g)
     g.ForgeChatWheelKeys.scripts.OnClick(g.ForgeChatWheelKeys, "PREV")
     n = len(ns.Rings())
-    assert ns.slots[n].label.color[1] == pytest.approx(1.0)  # gold highlight on the last ring
+    assert ns.slots[n].label.color[1] == pytest.approx(0.86)  # gold highlight on the last ring
     assert ns.slots[1].label.color[3] == pytest.approx(1.0)  # white, not selected
 
 
@@ -239,12 +239,12 @@ def test_key_down_and_up_act_once():
     fcw(g)
     keys.scripts.OnClick(keys, "NEXT", True)      # newer clients: down...
     keys.scripts.OnClick(keys, "NEXT", False)     # ...then up
-    assert ns.slots[2].label.color[3] == pytest.approx(0.0)  # moved one step, not two
+    assert ns.slots[2].label.color[3] == pytest.approx(0.44)  # moved one step, not two
     lua2, g2, ns2 = load()
     k2 = g2.ForgeChatWheelKeys
     fcw(g2)
     k2.scripts.OnClick(k2, "NEXT")                # older clients: up only, no down flag
-    assert ns2.slots[2].label.color[3] == pytest.approx(0.0)
+    assert ns2.slots[2].label.color[3] == pytest.approx(0.44)
 
 
 def test_deleting_the_open_ring_doesnt_break_the_wheel():
@@ -413,7 +413,7 @@ def test_keybind_toggles_the_wheel():
 def test_no_stray_globals():
     assert new_globals("ForgeChatWheel", CHAT_API) == {
         "ForgeChatWheelFrame", "ForgeChatWheelKeys", "SLASH_FORGECHATWHEEL1",
-        "BINDING_NAME_FORGECHATWHEEL_TOGGLE", "ForgeChatWheelEditor",
+        "BINDING_NAME_FORGECHATWHEEL_TOGGLE", "BINDING_NAME_FORGECHATWHEEL_UNSTICK", "ForgeChatWheelEditor",
     }
 
 
@@ -803,7 +803,7 @@ def test_a_texture_the_client_cant_load_is_hidden_not_a_green_square():
 
 def test_selected_slot_colour_is_not_alliance_blue():
     src = (ROOT / "ForgeChatWheel" / "ForgeChatWheel.lua").read_text() + (ROOT / "ForgeChatWheel" / "Editor.lua").read_text()
-    assert "BLUE" not in src and "0.44" not in src and "0.22, 0.32, 0.55" not in src
+    assert "BLUE =" not in src and "0.22, 0.32, 0.55" not in src
 
 
 def test_the_art_is_warm_not_blue():
@@ -893,7 +893,7 @@ def test_the_rim_is_its_own_mostly_transparent_gold_ring():
     mid = size // 2
     ring_row = mid + int(size / 2 * 0.95)                      # on the ring, straight up from the centre
     r, g_, b, a = rgb_at(data, size, mid, ring_row)
-    assert a > 240 and r > 150 and r > b + 100                 # solid, warm gold/bronze
+    assert a > 240 and r > 150 and r > b + 80                  # solid, warm gold/bronze
     assert alpha_at(data, size, mid, mid) == 0                 # the middle is empty...
     assert alpha_at(data, size, mid, mid + int(size / 2 * 0.5)) == 0  # ...and no ring at half radius
     opaque = sum(1 for y in range(0, size, 4) for x in range(0, size, 4) if alpha_at(data, size, x, y) > 0)
@@ -1341,7 +1341,7 @@ def test_built_in_lines_are_in_character_length():
 
 def test_the_toc_version_is_1_4_0_and_help_documents_the_placeholders():
     toc = (ROOT / "ForgeChatWheel" / "ForgeChatWheel.toc").read_text()
-    assert "## Version: 1.4.1" in toc
+    assert "## Version: 1.5.0" in toc
     lua, g, ns = load()
     fcw(g, "help")
     out = "\n".join(str(v) for v in g.printed.values())
@@ -1359,7 +1359,7 @@ def test_stick_aims_a_say_line_and_the_wheel_key_says_it():
     ns.Stick("Right", 0.0, 1.0, 1.0); ns.Stick("Right", 0.0, 0.0, 0.0)   # into the first ring
     ns.Stick("Right", 0.0, 1.0, 1.0); ns.Stick("Right", 0.0, 0.0, 0.0)   # aim Random, let go
     assert ns.wheel.shown and len(g.sent) == 0 and len(g.opened) == 0
-    assert "Wheel key" in ns.hint.text
+    assert "wheel key" in ns.hint.text
     fcw(g, "toggle")                                                       # the wheel key
     assert len(g.sent) >= 1 and last_sent(g).chan == "SAY" and len(g.opened) == 0
     assert not ns.wheel.shown
@@ -1381,3 +1381,97 @@ def test_no_icon_in_the_hub():
     lua, g, ns = load()
     fcw(g)
     assert not ns.center.badge.icon.shown and not ns.center.badge.border.shown
+
+
+# ---- 1.5 (#17): hold-aim-release, /s to a friendly stranger, unstick, the flight log
+
+def _hold_aim(ns, g):
+    fcw(g, "toggle")                                                       # key down: open, held
+    ns.Stick("Right", 0.0, 1.0, 1.0); ns.Stick("Right", 0.0, 0.0, 0.0)   # into the first ring
+    ns.Stick("Right", 0.0, 1.0, 1.0); ns.Stick("Right", 0.0, 0.0, 0.0)   # aim Random, let go
+
+
+def test_letting_go_of_the_wheel_key_says_the_aimed_line():
+    lua, g, ns = load()
+    _hold_aim(ns, g)
+    assert ns.wheel.shown and len(g.sent) == 0
+    fcw(g, "release")                                                      # key up
+    assert len(g.sent) >= 1 and last_sent(g).chan == "SAY" and len(g.opened) == 0
+    assert not ns.wheel.shown
+
+
+def test_a_quick_tap_just_opens_the_wheel():
+    lua, g, ns = load()
+    fcw(g, "toggle"); fcw(g, "release")
+    assert ns.wheel.shown and len(g.sent) == 0
+
+
+def test_letting_go_in_a_ring_without_aiming_keeps_it_open():
+    lua, g, ns = load()
+    fcw(g, "toggle")
+    ns.Stick("Right", 0.0, 1.0, 1.0); ns.Stick("Right", 0.0, 0.0, 0.0)   # into the first ring
+    fcw(g, "release")
+    assert ns.wheel.shown and len(g.sent) == 0
+
+
+def test_the_binding_runs_on_key_up():
+    xml = (ROOT / "ForgeChatWheel" / "Bindings.xml").read_text()
+    assert 'runOnUp="true"' in xml and '"release"' in xml and "FORGECHATWHEEL_UNSTICK" in xml
+
+
+def _party_with_target(lua, g, in_party):
+    lua.execute("IsInGroup = function(c) return c == nil end")
+    lua.execute("UnitExists = function(u) return u == 'target' end")
+    lua.execute("UnitIsUnit = function() return false end")
+    lua.execute("UnitIsFriend = function() return true end")
+    lua.execute("UnitInParty = function() return %s end" % ("true" if in_party else "false"))
+    lua.execute("UnitInRaid = function() return nil end")
+
+
+def test_a_friendly_stranger_hears_it_on_say():
+    lua, g, ns = load()
+    _party_with_target(lua, g, in_party=False)
+    assert ns.GroupChannel() == "SAY"
+
+
+def test_a_party_member_target_stays_on_party():
+    lua, g, ns = load()
+    _party_with_target(lua, g, in_party=True)
+    assert ns.GroupChannel() == "PARTY"
+
+
+def test_no_target_in_a_party_is_party():
+    lua, g, ns = load()
+    lua.execute("IsInGroup = function(c) return c == nil end")
+    lua.execute("UnitExists = function() return false end")
+    assert ns.GroupChannel() == "PARTY"
+
+
+def test_unstick_hands_everything_back():
+    lua, g, ns = load()
+    fcw(g)
+    assert ns.KeysBound()
+    fcw(g, "unstick")
+    assert not ns.wheel.shown and not ns.KeysBound()
+    assert any("unstuck" in l for l in g.printed.values())
+
+
+def test_the_watchdog_lets_go_of_keys_with_the_wheel_shut():
+    lua, g, ns = load()
+    fcw(g)
+    ns.wheel.shown = False          # hidden without OnHide (the jam we're guarding against)
+    assert ns.KeysBound()
+    ns.Watch()
+    assert not ns.KeysBound()
+
+
+def test_the_flight_log_records_and_is_capped():
+    lua, g, ns = load()
+    fcw(g); fcw(g, "close")
+    log = g.ForgeChatWheelDB.log
+    assert any("opened" in l for l in log.values()) and any("closed" in l for l in log.values())
+    for i in range(400):
+        ns.Log("x")
+    assert len(g.ForgeChatWheelDB.log) == 300
+    fcw(g, "log")
+    assert any("log lines" in l for l in g.printed.values())

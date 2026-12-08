@@ -17,7 +17,7 @@ from pathlib import Path
 OUT = Path(__file__).resolve().parents[1] / "addons" / "ForgeChatWheel" / "Art"
 # Neutral WoW UI tones: charcoal glass, bronze rim, Blizzard's UI gold (1, 0.82, 0).
 NAVY, NAVY_EDGE = (14, 14, 16), (36, 32, 27)   # (names kept: the dark base and its lighter edge)
-GOLD, BRONZE, AMBER = (255, 209, 0), (176, 128, 44), (214, 150, 24)
+GOLD, BRONZE, AMBER = (198, 152, 78), (112, 76, 38), (150, 100, 44)  # antique gold and brown (#17: "too yellow")
 
 
 def tga(path, size, pixel, live=None):

@@ -1,6 +1,10 @@
 <Bindings>
     <!-- category="ADDONS": the modern Keybindings panel lists it under AddOns (no header row) -->
-    <Binding name="FORGECHATWHEEL_TOGGLE" category="ADDONS">
-        SlashCmdList.FORGECHATWHEEL("toggle")
+    <!-- runOnUp: hold, aim with the stick, let go of the key to say it (a real press, #17) -->
+    <Binding name="FORGECHATWHEEL_TOGGLE" category="ADDONS" runOnUp="true">
+        if keystate == "up" then SlashCmdList.FORGECHATWHEEL("release") else SlashCmdList.FORGECHATWHEEL("toggle") end
+    </Binding>
+    <Binding name="FORGECHATWHEEL_UNSTICK" category="ADDONS">
+        SlashCmdList.FORGECHATWHEEL("unstick")
     </Binding>
 </Bindings>

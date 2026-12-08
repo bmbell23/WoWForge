@@ -33,12 +33,13 @@ local DEFAULTS = {
                        -- deleted line would come back on the next login.
 }
 
-BINDING_NAME_FORGECHATWHEEL_TOGGLE = "ForgeChatWheel: open / close the chat wheel"
+BINDING_NAME_FORGECHATWHEEL_TOGGLE = "ForgeChatWheel: open (hold, aim, let go to say)"
+BINDING_NAME_FORGECHATWHEEL_UNSTICK = "ForgeChatWheel: unstick (keys or chat jammed)"
 
 -- WoW UI tones, constants not settings (README rule 6): Blizzard's gold, charcoal, warm bronze.
-local GOLD = { 1.00, 0.82, 0.00 }
+local GOLD = { 0.86, 0.70, 0.44 }  -- antique gold, not yellow (#17)
 local DARK = { 0.05, 0.05, 0.06 }
-local LIT = { 0.55, 0.38, 0.06 }   -- the selected slot when the wedge can't swing to it
+local LIT = { 0.40, 0.27, 0.12 }   -- the selected slot when the wedge can't swing to it
 local MAX, MAX_RINGS = 12, 8      -- slots on a line ring (Random + 11 favourites); on the category ring
 local LINE_LIMIT = 200             -- a sane ceiling on a ring's list (the editor pages through it)
 -- Sizes, at the wheel's natural scale (~1.9x what v1.2 had). ns.Open shrinks the whole frame
@@ -89,7 +90,20 @@ local ring, sel = nil, 1  -- nil = the top ring (categories); else the category'
 local events = CreateFrame("Frame")
 ns.events = events
 
-local function say(msg) print("|cffffd100ForgeChatWheel|r " .. msg) end
+local function say(msg) print("|cffc9a36aForgeChatWheel|r " .. msg) end
+
+-- A little flight recorder (#17): what the wheel did, kept in the saved variables so a lockup can
+-- be read back after the fact (/fcw log here, or the WoWForge report). Not in DEFAULTS: it's a list.
+local LOG_MAX = 300
+function ns.Log(what)
+    local root = _G.ForgeChatWheelDB
+    if type(root) ~= "table" then return end
+    if type(root.log) ~= "table" then root.log = {} end
+    local stamp = (date and date("%m-%d %H:%M:%S")) or ""
+    local combat = (InCombatLockdown and InCombatLockdown()) and " [combat]" or ""
+    root.log[#root.log + 1] = stamp .. combat .. " " .. tostring(what)
+    while #root.log > LOG_MAX do table.remove(root.log, 1) end
+end
 
 -- Put a Blizzard texture on `tex` (optionally tinted), or hide it. Returns whether it shows.
 function ns.Blizzard(tex, path, tint)
@@ -205,7 +219,19 @@ ns.Editable = editable
 
 -- ---------------------------------------------------------------- what gets said, where
 
+-- A friendly target who isn't in the group can't hear /p: talk to them on /s (#17).
+function ns.TalkingToStranger()
+    if not (UnitExists and UnitExists("target")) then return false end
+    if UnitIsUnit and UnitIsUnit("target", "player") then return false end
+    if not (UnitIsFriend and UnitIsFriend("player", "target")) then return false end
+    if UnitInParty and UnitInParty("target") then return false end
+    if UnitInRaid and UnitInRaid("target") then return false end
+    if UnitPlayerOrPetInParty and UnitPlayerOrPetInParty("target") then return false end
+    return true
+end
+
 function ns.GroupChannel()
+    if ns.TalkingToStranger() then return "SAY" end
     if LE_PARTY_CATEGORY_INSTANCE and IsInGroup and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
         return "INSTANCE_CHAT"
     end
@@ -390,6 +416,7 @@ function ns.Fallback(why)
     for _, p in ipairs(left) do
         debug(string.format("%q on %s wasn't said (%s)", p.text, p.chan, why))
     end
+    ns.Log("to the chat box: " .. tostring(why))
     ns.ToChatBox(left[1].text, left[1].chan)
     if left[2] then queued = { text = left[2].text, chan = left[2].chan, after = left[1].text } end
 end
@@ -627,7 +654,7 @@ setFont(hint, HINT_SIZE, "GameFontDisableSmall")
 ns.HINT = "Right stick: point and let go   |   Click or tap to pick   |   Right-click: back   |   /fcw edit"
 -- WoW only lets an addon /say or /yell straight after a real press, and letting go of a
 -- stick isn't one. So in a line ring the stick aims and the wheel key (or a tap) says it.
-ns.HINT_LINES = "Right stick: aim   |   Wheel key, click or tap: say it   |   Right-click: back"
+ns.HINT_LINES = "Right stick: aim   |   Let go of the wheel key, click or tap: say it   |   Right-click: back"
 hint:SetText(ns.HINT)
 ns.hint = hint
 
@@ -774,17 +801,24 @@ function ns.Render()
     end
 end
 
+local bound = false
 local function bindKeys()
     if InCombatLockdown and InCombatLockdown() then return end
     for key, action in pairs(KEYS) do
         pcall(SetOverrideBindingClick, wheel, true, key, "ForgeChatWheelKeys", action)
     end
+    bound = true
 end
 
 local function unbindKeys()
-    if InCombatLockdown and InCombatLockdown() then return end
-    if ClearOverrideBindings then ClearOverrideBindings(wheel) end
+    if InCombatLockdown and InCombatLockdown() then
+        if bound then ns.Log("keys still bound: in combat, cleared after") end
+        return
+    end
+    if ClearOverrideBindings then pcall(ClearOverrideBindings, wheel) end
+    bound = false
 end
+function ns.KeysBound() return bound end
 
 -- Pointing picks a slot: the direction from the wheel's centre, not the exact button.
 -- So a mouse, a touch drag, a stick driving the cursor, or WoW's own gamepad stick all work.
@@ -823,9 +857,10 @@ function ns.Stick(stick, x, y, len)
     if len > PUSH then
         ns.Point(x, y, 0)
         aimed = true
+        if ring then ns.aimedLine = true end
     elseif aimed and len < LETGO then
         aimed = false
-        if ns.NeedsPress(sel) then return end  -- stays selected; the wheel key or a tap says it
+        if ns.NeedsPress(sel) then return end  -- stays selected; letting go of the wheel key says it
         ns.via = "stick"
         local ok, err = pcall(ns.Pick, sel)
         ns.via = "click"
@@ -842,7 +877,46 @@ end
 wheel:SetScript("OnHide", function()  -- however it closes: a pick, Escape, /fcw
     unbindKeys()
     useStick(false)
+    ns.held, ns.aimedLine = false, false
+    ns.Log("closed")
 end)
+
+-- The way out of any jam (#17): wheel shut, our keys and the stick handed back, chat box shut.
+function ns.Unstick()
+    ns.Log("unstick")
+    wheel:Hide()
+    useStick(false)
+    if InCombatLockdown and InCombatLockdown() then
+        say("in combat: keys come back the moment it ends.")
+    elseif ClearOverrideBindings then
+        pcall(ClearOverrideBindings, wheel)
+        bound = false
+    end
+    pending, queued = {}, nil
+    local box = ChatEdit_GetActiveWindow and ChatEdit_GetActiveWindow()
+    if box then
+        if box.SetText then box:SetText("") end
+        if ChatEdit_DeactivateChat then pcall(ChatEdit_DeactivateChat, box)
+        elseif box.ClearFocus then box:ClearFocus() end
+    end
+    say("unstuck: wheel closed, keys and stick handed back.")
+end
+
+-- Belt and braces: keys bound with no wheel showing is a jam, so let go of them (checked each second).
+local watch = CreateFrame("Frame")
+local since = 0
+local function watchdog(_, dt)
+    since = since + (dt or 0)
+    if since < 1 then return end
+    since = 0
+    if bound and not wheel:IsShown() and not (InCombatLockdown and InCombatLockdown()) then
+        ns.Log("watchdog: keys bound with the wheel shut, released")
+        unbindKeys()
+        useStick(false)
+    end
+end
+watch:SetScript("OnUpdate", watchdog)
+ns.Watch = function() since = 1; watchdog(watch, 0) end
 
 function ns.IsOpen() return wheel:IsShown() end
 
@@ -875,6 +949,8 @@ function ns.Open()
     if GetCursorPosition then lastX, lastY = GetCursorPosition() end  -- opening isn't pointing
     bindKeys()
     useStick(true)
+    ns.aimedLine = false
+    ns.Log("opened")
 end
 
 function ns.Close() wheel:Hide() end
@@ -889,8 +965,24 @@ end
 
 -- The wheel key: opens the wheel; inside a line ring it says the selected line (a key press
 -- is a hardware event, so /s and /y work); at the top it closes.
+-- Hold the wheel key, aim with the stick, let go of the key: letting go is a real key press to
+-- WoW, so even /s and /y lines go out (#17). A quick tap still just opens the wheel.
+function ns.Release()
+    local was = ns.held
+    ns.held = false
+    if not (was and ns.IsOpen() and ring and ns.aimedLine and items()[sel]) then return end
+    ns.Log("release says slot " .. tostring(sel))
+    ns.via = "key"
+    ns.Pick(sel)
+    ns.via = "click"
+end
+
 function ns.Toggle()
-    if not ns.IsOpen() then return ns.Open() end
+    if not ns.IsOpen() then
+        ns.Open()
+        ns.held = true
+        return
+    end
     if ring and items()[sel] then
         ns.via = "key"
         ns.Pick(sel)
@@ -914,12 +1006,17 @@ function ns.Pick(i)
         local line = item
         if item.random then line = ns.RandomLine(ns.Rings()[ring]) end
         ns.Close()
-        if line then ns.Say(line) end
+        if line then
+            ns.Log(string.format("say %q via %s on %s", line.label or line.text or "?", tostring(ns.via),
+                tostring(ns.Channel(line))))
+            ns.Say(line)
+        end
     elseif item.talk then
         ns.Close()
         ns.Talk()
     elseif item.lines and #ns.LinesFor(item) > 0 then
         ring, sel = i, 1
+        ns.aimedLine = false
         ns.Render()
     else
         say(string.format("%s has no lines yet: /fcw add %d <text>", item.name or "that ring", i))
@@ -1013,6 +1110,15 @@ SlashCmdList.FORGECHATWHEEL = function(input)
     local p = db.profile
     if cmd == "" or cmd == "toggle" then
         ns.Toggle()
+    elseif cmd == "release" then
+        ns.Release()
+    elseif cmd == "unstick" or cmd == "fix" then
+        ns.Unstick()
+    elseif cmd == "log" then
+        local log = type(ForgeChatWheelDB) == "table" and ForgeChatWheelDB.log or {}
+        local n = tonumber(arg) or 15
+        say(string.format("last %d of %d log lines:", math.min(n, #log), #log))
+        for i = math.max(1, #log - n + 1), #log do print("  " .. log[i]) end
     elseif cmd == "open" then
         ns.Open()
     elseif cmd == "close" then
@@ -1138,8 +1244,11 @@ events:SetScript("OnEvent", function(_, event, arg1, ...)
     elseif event == "PLAYER_REGEN_DISABLED" then
         -- The last moment override bindings can change: drop ours, the wheel stays clickable.
         if ClearOverrideBindings then pcall(ClearOverrideBindings, wheel) end
+        bound = false
+        ns.Log("combat: keys dropped")
     elseif event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
         local fn = ...  -- (addon, function)
+        ns.Log(string.format("BLOCKED %s from %s (%s)", tostring(arg1), tostring(fn), event))
         -- Always say what WoW blocked and whose fault it says it was, whichever addon (#17):
         -- Blizzard's own message ("interface action failed because of an AddOn") names neither.
         say(string.format("WoW blocked %s from %s (%s, after a %s). Paste this line to Wren.",

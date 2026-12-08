@@ -5,11 +5,11 @@
 local ADDON, ns = ...
 
 -- Look: constants, never settings (README rule 6). Charcoal with Blizzard's gold, picked = bronze.
-local GOLD = { 1.00, 0.82, 0.00 }
+local GOLD = { 0.86, 0.70, 0.44 }  -- antique gold, not yellow (#17)
 local NAVY = { 0.05, 0.05, 0.06 }
 local FIELD = { 0.13, 0.12, 0.11 }
 local BUTTON = { 0.18, 0.16, 0.13 }
-local PICKED = { 0.42, 0.30, 0.06 }
+local PICKED = { 0.36, 0.25, 0.12 }
 local GREY = { 0.55, 0.55, 0.55 }
 local DIALOG_BG = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark"  -- optional, see ns.Blizzard
 

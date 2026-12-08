@@ -345,7 +345,7 @@ def test_no_stray_globals():
     assert "ForgeChatWheelEditor" in extra
     assert extra == {
         "ForgeChatWheelFrame", "ForgeChatWheelKeys", "ForgeChatWheelEditor",
-        "SLASH_FORGECHATWHEEL1", "BINDING_NAME_FORGECHATWHEEL_TOGGLE",
+        "SLASH_FORGECHATWHEEL1", "BINDING_NAME_FORGECHATWHEEL_TOGGLE", "BINDING_NAME_FORGECHATWHEEL_UNSTICK",
     }
 
 
