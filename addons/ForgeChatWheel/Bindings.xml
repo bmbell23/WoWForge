@@ -1,0 +1,6 @@
+<Bindings>
+    <!-- category="ADDONS": the modern Keybindings panel lists it under AddOns (no header row) -->
+    <Binding name="FORGECHATWHEEL_TOGGLE" category="ADDONS">
+        SlashCmdList.FORGECHATWHEEL("toggle")
+    </Binding>
+</Bindings>

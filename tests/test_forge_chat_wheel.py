@@ -1,0 +1,306 @@
+"""ForgeChatWheel against the shared WoW stub: rings, lines, channels, keys and in-game edits."""
+import xml.etree.ElementTree as ET
+
+import pytest
+
+pytest.importorskip("lupa.lua51")
+from wowstub import ROOT, load_addon, new_globals  # noqa: E402
+
+CHAT_API = r"""
+sent, emotes, overrides, opened = {}, {}, {}, {}
+group = { party = false, raid = false, instance = false, pvp = false }
+target = nil
+LE_PARTY_CATEGORY_INSTANCE = 2
+function SendChatMessage(text, chan) sent[#sent + 1] = { text = text, chan = chan } end
+function DoEmote(token) emotes[#emotes + 1] = token end
+function IsInGroup(cat)
+  if cat == LE_PARTY_CATEGORY_INSTANCE then return group.instance end
+  return group.party or group.raid or group.instance
+end
+function IsInRaid() return group.raid end
+function IsInInstance() if group.pvp then return true, "pvp" end return false, "none" end
+function UnitExists(u) return u == "target" and target ~= nil end
+function UnitName(u) return target end
+function SetOverrideBindingClick(owner, prio, key, button, action)
+  if incombat then error("blocked in combat") end
+  overrides[key] = action
+end
+function ClearOverrideBindings() if incombat then error("blocked in combat") end overrides = {} end
+function ChatFrame_OpenChat(text) opened[#opened + 1] = text end
+function GetCursorPosition() return 400, 300 end
+UISpecialFrames = {}
+"""
+
+
+def load(saved_account=None, saved_char=None):
+    saved = {}
+    if saved_account is not None:
+        saved["ForgeChatWheelDB"] = saved_account
+    if saved_char is not None:
+        saved["ForgeChatWheelCharDB"] = saved_char
+    return load_addon("ForgeChatWheel", extra=CHAT_API, saved=saved)
+
+
+def fcw(g, cmd=""):
+    g.SlashCmdList.FORGECHATWHEEL(cmd)
+
+
+def click(slot, button="LeftButton"):
+    slot.scripts.OnClick(slot, button)
+
+
+def last_sent(g):
+    return g.sent[len(g.sent)]
+
+
+def ring_index(ns, name):
+    rings = ns.Rings()
+    return next(i for i in range(1, len(rings) + 1) if rings[i].name == name)
+
+
+def test_pick_a_greeting_says_it_with_the_targets_name_and_waves():
+    lua, g, ns = load()
+    g.target = "Anduin"
+    fcw(g)
+    assert ns.wheel.shown
+    click(ns.slots[ring_index(ns, "Greetings")])
+    click(ns.slots[1])
+    assert dict(last_sent(g)) == {"text": "Well met, Anduin!", "chan": "SAY"}
+    assert g.emotes[1] == "WAVE"
+    assert not ns.wheel.shown
+
+
+def test_no_target_says_friend():
+    lua, g, ns = load()
+    ns.Say(lua.eval('{ text = "Well met, %t!" }'))
+    assert last_sent(g).text == "Well met, friend!"
+
+
+@pytest.mark.parametrize("state,chan", [
+    ({}, "SAY"),
+    ({"party": True}, "PARTY"),
+    ({"raid": True}, "RAID"),
+    ({"instance": True}, "INSTANCE_CHAT"),
+    ({"pvp": True}, "BATTLEGROUND"),
+])
+def test_channel_follows_the_group(state, chan):
+    lua, g, ns = load()
+    for k, v in state.items():
+        g.group[k] = v
+    assert ns.Channel() == chan
+
+
+def test_a_rally_yells_even_in_a_party():
+    lua, g, ns = load()
+    g.group.party = True
+    fcw(g)
+    click(ns.slots[ring_index(ns, "Rallies")])
+    click(ns.slots[1])
+    assert dict(last_sent(g)) == {"text": "For the Alliance!", "chan": "YELL"}
+
+
+def test_fixed_channel_setting():
+    lua, g, ns = load()
+    g.group.party = True
+    fcw(g, "channel say")
+    assert ns.Channel() == "SAY"
+    fcw(g, "channel nonsense")  # ignored, prints help
+    assert ns.db.profile.channel == "say"
+
+
+def test_talk_opens_chat_on_the_group_channel():
+    lua, g, ns = load()
+    g.group.party = True
+    fcw(g)
+    click(ns.slots[ring_index(ns, "Talk...")])
+    assert g.opened[1] == "/p "
+    assert len(g.sent) == 0 and not ns.wheel.shown
+
+
+def test_keys_drive_the_wheel_and_are_released_on_close():
+    lua, g, ns = load()
+    fcw(g)
+    o = g.overrides
+    assert o.RIGHT == "NEXT" and o.ENTER == "PICK" and o.ESCAPE == "BACK" and o["3"] == "3"
+    assert o.PADDRIGHT == "NEXT" and o.PAD1 == "PICK"
+    key = lambda a: g.ForgeChatWheelKeys.scripts.OnClick(g.ForgeChatWheelKeys, a)  # what a click binding does
+    key("NEXT"); key("PREV"); key("PICK")       # into ring 1 (Greetings)
+    assert ns.center.label.text.startswith("Greetings")
+    key("BACK")                                   # back to the top, ring 1 still selected
+    assert ns.wheel.shown and ns.center.label.text.startswith("Chat wheel")
+    key("2"); key("1")                            # Farewells, first line
+    assert last_sent(g).text.startswith("Safe travels")
+    assert not ns.wheel.shown and len(g.overrides) == 0
+
+
+def test_prev_wraps_around():
+    lua, g, ns = load()
+    fcw(g)
+    g.ForgeChatWheelKeys.scripts.OnClick(g.ForgeChatWheelKeys, "PREV")
+    n = len(ns.Rings())
+    assert ns.slots[n].label.color[1] == pytest.approx(1.0)  # gold highlight on the last ring
+    assert ns.slots[1].label.color[3] == pytest.approx(1.0)  # white, not selected
+
+
+def test_right_click_and_centre_go_back():
+    lua, g, ns = load()
+    fcw(g)
+    click(ns.slots[1])
+    click(ns.slots[2], "RightButton")
+    assert ns.center.label.text.startswith("Chat wheel")
+    click(ns.center)
+    assert not ns.wheel.shown
+
+
+def test_in_combat_the_wheel_opens_without_key_overrides():
+    lua, g, ns = load()
+    g.incombat = True
+    fcw(g)
+    assert ns.wheel.shown and len(g.overrides) == 0
+    click(ns.slots[1]); click(ns.slots[1])        # mouse / touch still works
+    assert len(g.sent) == 1
+    g.incombat = False
+    fcw(g)
+    g.fire("PLAYER_REGEN_DISABLED")               # combat starts while open: drop the keys
+    assert len(g.overrides) == 0 and ns.wheel.shown
+    g.fire("PLAYER_REGEN_ENABLED")
+    assert g.overrides.ENTER == "PICK"
+
+
+def test_closed_mid_fight_leaves_no_keys_behind():
+    lua, g, ns = load()
+    fcw(g)
+    g.overrides.ENTER = "PICK"                    # say the clear at combat start was refused
+    g.incombat = True
+    fcw(g)                                        # closed in combat: can't unbind yet
+    assert g.overrides.ENTER == "PICK"
+    g.incombat = False
+    g.fire("PLAYER_REGEN_ENABLED")
+    assert len(g.overrides) == 0
+
+
+def test_key_down_and_up_act_once():
+    lua, g, ns = load()
+    keys = g.ForgeChatWheelKeys
+    fcw(g)
+    keys.scripts.OnClick(keys, "NEXT", True)      # newer clients: down...
+    keys.scripts.OnClick(keys, "NEXT", False)     # ...then up
+    assert ns.slots[2].label.color[3] == pytest.approx(0.0)  # moved one step, not two
+    lua2, g2, ns2 = load()
+    k2 = g2.ForgeChatWheelKeys
+    fcw(g2)
+    k2.scripts.OnClick(k2, "NEXT")                # older clients: up only, no down flag
+    assert ns2.slots[2].label.color[3] == pytest.approx(0.0)
+
+
+def test_deleting_the_open_ring_doesnt_break_the_wheel():
+    lua, g, ns = load()
+    fcw(g)
+    click(ns.slots[3])
+    fcw(g, "delring 3")
+    assert ns.wheel.shown and ns.center.label.text.startswith("Chat wheel")
+
+
+@pytest.mark.parametrize("cmd,text,emote", [
+    ("add 1 and/or so", "and/or so", None),
+    ("add 1 Well met /wave", "Well met", "WAVE"),
+    ("add 1 /bow", None, "BOW"),
+])
+def test_add_parses_emotes_only_after_a_space(cmd, text, emote):
+    lua, g, ns = load()
+    fcw(g, cmd)
+    lines = ns.Rings()[1].lines
+    line = lines[len(lines)]
+    assert line.text == text and line.emote == emote
+
+
+def test_ring_number_needs_a_space():
+    lua, g, ns = load()
+    fcw(g, "add 1text")
+    assert g.ForgeChatWheelDB.profile.rings is False
+
+
+def test_escape_closes_via_special_frames():
+    lua, g, ns = load()
+    assert "ForgeChatWheelFrame" in list(g.UISpecialFrames.values())
+
+
+def test_add_del_and_rename_edit_a_saved_copy():
+    lua, g, ns = load()
+    assert g.ForgeChatWheelDB.profile.rings is False
+    fcw(g, "add 1 Oi, %t! /wave")
+    fcw(g, "add 1 !Charge!")
+    r = g.ForgeChatWheelDB.profile.rings[1]
+    n = len(r.lines)
+    assert r.lines[n - 1].text == "Oi, %t!" and r.lines[n - 1].emote == "WAVE"
+    assert r.lines[n].text == "Charge!" and r.lines[n].chan == "YELL"
+    assert len(ns.LINES[1].lines) == n - 2  # Lines.lua itself untouched
+    fcw(g, "del 1 1")
+    assert r.lines[1].text != "Well met, %t!"
+    fcw(g, "name 1 Hellos")
+    assert ns.Rings()[1].name == "Hellos"
+    fcw(g, "defaults")
+    assert ns.Rings()[1].name == "Greetings"
+
+
+def test_saved_lines_win_and_no_defaults_leak_in():
+    """ForgeDB fills defaults into saved tables, so the lines must never be in DEFAULTS."""
+    lua, g, ns = load(saved_account="{ profile = { rings = { { name = 'Mine', lines = { { text = 'Hi' } } } } } }")
+    assert len(ns.Rings()) == 1 and len(ns.Rings()[1].lines) == 1
+
+
+def test_rings_and_lines_cap_at_eight():
+    lua, g, ns = load()
+    for i in range(10):
+        fcw(g, f"add 6 line {i}")
+    assert len(ns.Rings()[6].lines) == 8
+    for i in range(10):
+        fcw(g, f"newring R{i}")
+    assert len(ns.Rings()) == 8
+    assert "full" in g.printed[len(g.printed)]
+
+
+def test_built_in_lines_fit_the_wheel():
+    lua, g, ns = load()
+    rings = ns.LINES
+    assert 1 <= len(rings) <= 8
+    for i in range(1, len(rings) + 1):
+        r = rings[i]
+        assert r.name
+        if not r.talk:
+            assert 1 <= len(r.lines) <= 8
+            for j in range(1, len(r.lines) + 1):
+                assert r.lines[j].text or r.lines[j].emote
+
+
+def test_settings_account_wide_and_per_character():
+    lua, g, ns = load()
+    fcw(g, "at center")
+    assert g.ForgeChatWheelDB.profile.at == "center"
+    fcw(g, "char")
+    fcw(g, "add 1 Only me")
+    mine = g.ForgeChatWheelCharDB.profile.rings[1].lines
+    assert mine[len(mine)].text == "Only me"
+    assert g.ForgeChatWheelDB.profile.rings is False
+    fcw(g, "account")
+    theirs = ns.Rings()[1].lines
+    assert theirs[len(theirs)].text != "Only me"
+
+
+def test_keybind_toggles_the_wheel():
+    binding = ET.parse(ROOT / "ForgeChatWheel" / "Bindings.xml").getroot().find("Binding")
+    assert binding.get("name") == "FORGECHATWHEEL_TOGGLE" and binding.get("category") == "ADDONS"
+    assert binding.get("header") is None
+    lua, g, ns = load()
+    lua.execute(binding.text)
+    assert ns.wheel.shown
+    lua.execute(binding.text)
+    assert not ns.wheel.shown
+    assert g.BINDING_NAME_FORGECHATWHEEL_TOGGLE
+
+
+def test_no_stray_globals():
+    assert new_globals("ForgeChatWheel", CHAT_API) == {
+        "ForgeChatWheelFrame", "ForgeChatWheelKeys", "SLASH_FORGECHATWHEEL1",
+        "BINDING_NAME_FORGECHATWHEEL_TOGGLE",
+    }

@@ -42,6 +42,9 @@ function Frame:RegisterEvent(e) self.events[e] = true end
 function Frame:SetText(s) self.text = s end
 function Frame:SetTextColor(r, g, b) self.color = { r, g, b } end
 function Frame:CreateFontString() return newframe() end
+function Frame:CreateTexture() return newframe() end
+function Frame:SetColorTexture(r, g, b, a) self.color = { r, g, b, a } end
+function Frame:SetScale(s) self.scale = s end
 function Frame:SetAlpha(a) self.alpha = a end
 function Frame:ClearAllPoints() self.point = nil end
 function Frame:SetPoint(p, rel, rp, x, y) self.point = { p, rel, rp, x, y } end
