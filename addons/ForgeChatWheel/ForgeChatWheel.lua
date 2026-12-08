@@ -4,8 +4,10 @@
 -- battlegrounds. A line can override that (rallies yell) and carry an emote (/wave).
 --
 -- Picking is a click or a key press, so /s and /y work outdoors (they need a hardware event).
+-- If WoW still drops a line (no echo back), it lands in the chat box: Enter or A sends it.
+-- Point at a slot to select it: the right stick, the mouse or a touch drag, by direction.
 -- While the wheel is open (out of combat) these keys drive it: arrows and the D-pad move,
--- Enter / Space / A picks, 1-8 pick directly, Backspace / Escape / B go back.
+-- Enter / Space / A / right-stick click picks, 1-8 pick directly, Backspace / Escape / B go back.
 -- In combat WoW blocks key overrides, so the wheel is mouse / touch only until combat ends.
 --
 -- The built-in lines live in Lines.lua; /fcw add|del|name edits a saved copy in game.
@@ -15,6 +17,8 @@ local UI = ns.ForgeUI
 
 local DEFAULTS = {
     at = "cursor",     -- where the wheel opens: "cursor" or "center"
+    send = "auto",     -- "auto": say it, and if WoW drops it put it in the chat box instead;
+                       -- "chat": always put it in the chat box for you to send
     scale = 1,
     channel = "auto",  -- "auto", or one chat type for every line that doesn't set its own
     rings = false,     -- false = Lines.lua; a table once edited in game. Never put the lines
@@ -36,7 +40,7 @@ local KEYS = {
     LEFT = "PREV", UP = "PREV", RIGHT = "NEXT", DOWN = "NEXT",
     PADDLEFT = "PREV", PADDUP = "PREV", PADDRIGHT = "NEXT", PADDDOWN = "NEXT",
     ENTER = "PICK", SPACE = "PICK", PAD1 = "PICK",
-    BACKSPACE = "BACK", ESCAPE = "BACK", PAD2 = "BACK",
+    BACKSPACE = "BACK", ESCAPE = "BACK", PAD2 = "BACK", PADRSTICK = "PICK",
 }
 for i = 1, MAX do KEYS[tostring(i)] = tostring(i) end
 
@@ -102,9 +106,75 @@ function ns.Fill(text, preview)
     return (string.gsub(text or "", "%%t", function() return name or (preview and "<target>" or "friend") end))
 end
 
+-- ---------------------------------------------------------------- sending, and noticing when it didn't
+-- WoW can drop an addon's chat without an error (#17: emotes went out, /s lines didn't).
+-- So every line we send has to come back to us as a CHAT_MSG_* echo; if it doesn't, or WoW
+-- reports the action blocked, the line goes into the chat box and Enter (or A) sends it.
+local debugOn = false
+local pending          -- the line we're waiting to see echoed: { text, chan }
+local told = false     -- the "press Enter" hint, once a session
+ns.ECHO_EVENTS = {
+    "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_EMOTE", "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER",
+    "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_INSTANCE_CHAT",
+    "CHAT_MSG_INSTANCE_CHAT_LEADER", "CHAT_MSG_BATTLEGROUND", "CHAT_MSG_BATTLEGROUND_LEADER",
+    "CHAT_MSG_GUILD",
+}
+
+local function debug(msg) if debugOn then say("|cffaaaaaadebug:|r " .. msg) end end
+
+local function sendFn()
+    return (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+end
+
+function ns.ToChatBox(text, chan)
+    local line = (SLASH[chan] or "/s ") .. text
+    if ChatFrame_OpenChat then
+        ChatFrame_OpenChat(line)
+        if not told then
+            told = true
+            say("WoW didn't let me say that for you, so it's in the chat box: press Enter (or A) to send. "
+                .. "/fcw send chat skips the try next time.")
+        end
+    else
+        say("couldn't send or open chat; type: " .. line)
+    end
+end
+
+function ns.Fallback(why)
+    local p = pending
+    pending = nil
+    if not p then return end
+    debug(string.format("%q on %s wasn't said (%s)", p.text, p.chan, why))
+    ns.ToChatBox(p.text, p.chan)
+end
+
+function ns.Echo(text)
+    if not pending then return end
+    local ok, same = pcall(function() return text == pending.text end)  -- text may be protected
+    if ok and same then
+        debug("echoed on " .. pending.chan)
+        pending = nil
+    end
+end
+
 function ns.Say(line)
     local text = ns.Fill(line.text)
-    if text ~= "" then SendChatMessage(text, ns.Channel(line)) end
+    local chan = ns.Channel(line)
+    if text ~= "" then
+        if db.profile.send == "chat" then
+            ns.ToChatBox(text, chan)
+        else
+            pending = { text = text, chan = chan }
+            local send = sendFn()
+            local ok, err = pcall(send, text, chan)
+            if not ok then
+                ns.Fallback("error: " .. tostring(err))
+            elseif C_Timer and C_Timer.After then
+                local mine = pending
+                C_Timer.After(1.5, function() if pending == mine then ns.Fallback("no echo in 1.5s") end end)
+            end
+        end
+    end
     if line.emote and DoEmote then DoEmote(string.upper(line.emote)) end
 end
 
@@ -226,7 +296,48 @@ local function unbindKeys()
     if ClearOverrideBindings then ClearOverrideBindings(wheel) end
 end
 
-wheel:SetScript("OnHide", unbindKeys)  -- however it closes: a pick, Escape, /fcw
+-- Pointing picks a slot: the direction from the wheel's centre, not the exact button.
+-- So a mouse, a touch drag, a stick driving the cursor, or WoW's own gamepad stick all work.
+function ns.Point(dx, dy, dead)
+    local len = math.sqrt(dx * dx + dy * dy)
+    if len < (dead or 0) then return end
+    local n = math.min(#items(), MAX)
+    if n < 1 then return end
+    local step = 2 * math.pi / n
+    local from_top = (math.pi / 2 - math.atan2(dy, dx)) % (2 * math.pi)  -- clockwise
+    local i = math.floor(from_top / step + 0.5) % n + 1
+    if i ~= sel then ns.Select(i) end
+end
+
+local lastX, lastY
+wheel:SetScript("OnUpdate", function()
+    if not GetCursorPosition then return end
+    local x, y = GetCursorPosition()
+    if x == lastX and y == lastY then return end  -- only when the cursor moves: keys still work
+    lastX, lastY = x, y
+    local cx, cy = wheel:GetCenter()
+    if not cx then return end
+    local s = wheel:GetEffectiveScale() or 1
+    ns.Point(x / s - cx, y / s - cy, 40)
+end)
+
+-- WoW's own gamepad mode: the right stick points (any stick but movement, names vary).
+local STICKS = { Right = true, Camera = true, Look = true, Cursor = true }
+local stickSeen
+if wheel.EnableGamePadStick then
+    wheel:SetScript("OnGamePadStick", function(_, stick, x, y, len)
+        if stick ~= stickSeen then stickSeen = stick; debug("gamepad stick: " .. tostring(stick)) end
+        if STICKS[stick] and (len or 0) > 0.5 then ns.Point(x, y, 0) end
+    end)
+end
+local function useStick(on)
+    if wheel.EnableGamePadStick then pcall(wheel.EnableGamePadStick, wheel, on) end
+end
+
+wheel:SetScript("OnHide", function()  -- however it closes: a pick, Escape, /fcw
+    unbindKeys()
+    useStick(false)
+end)
 
 function ns.IsOpen() return wheel:IsShown() end
 
@@ -244,7 +355,9 @@ function ns.Open()
     end
     ns.Render()
     wheel:Show()
+    if GetCursorPosition then lastX, lastY = GetCursorPosition() end  -- opening isn't pointing
     bindKeys()
+    useStick(true)
 end
 
 function ns.Close() wheel:Hide() end
@@ -343,7 +456,7 @@ end
 local HELP = "/fcw opens the wheel. Also: list, add <ring> <text> (end with /wave for an emote, "
     .. "start with ! to yell), del <ring> <line>, name <ring> <name>, newring <name>, delring <ring>, "
     .. "defaults, channel auto|say|yell|party|raid|instance_chat|battleground|guild, "
-    .. "at cursor|center, scale <0.5-2>, char, account, reset"
+    .. "at cursor|center, send auto|chat, scale <0.5-2>, char, account, reset, debug"
 
 SLASH_FORGECHATWHEEL1 = "/fcw"
 SlashCmdList.FORGECHATWHEEL = function(input)
@@ -410,6 +523,22 @@ SlashCmdList.FORGECHATWHEEL = function(input)
     elseif cmd == "scale" and tonumber(arg) then
         p.scale = math.max(0.5, math.min(2, tonumber(arg)))
         say("scale " .. p.scale)
+    elseif cmd == "send" and (arg == "auto" or arg == "chat") then
+        p.send = arg
+        say(arg == "chat" and "lines go into the chat box; press Enter (or A) to send"
+            or "lines are said straight away (into the chat box if WoW drops them)")
+    elseif cmd == "debug" then
+        debugOn = not debugOn
+        say(debugOn and "debug on: I'll report each send and stick (paste it to Wren)" or "debug off")
+        if debugOn then
+            local _, _, _, build = GetBuildInfo and GetBuildInfo()
+            say(string.format("client %s, channel now %s, C_ChatInfo.SendChatMessage %s, "
+                .. "SendChatMessage %s, gamepad stick API %s, gamepad %s",
+                tostring(build), ns.Channel(), C_ChatInfo and C_ChatInfo.SendChatMessage and "yes" or "no",
+                SendChatMessage and "yes" or "no", wheel.EnableGamePadStick and "yes" or "no",
+                (GetCVar and tostring(GetCVar("GamePadEnable"))) or "?"))
+        end
+        return
     elseif cmd == "char" then
         db:UseCharacter(true); say("this character now has its own settings and lines")
     elseif cmd == "account" then
@@ -431,7 +560,9 @@ end
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_REGEN_DISABLED")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
-events:SetScript("OnEvent", function(_, event, arg1)
+UI.RegisterEvents(events, ns.ECHO_EVENTS)
+UI.RegisterEvents(events, { "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN" })
+events:SetScript("OnEvent", function(_, event, arg1, ...)
     if event == "ADDON_LOADED" then
         if arg1 == ADDON then
             db = ns.ForgeDB("ForgeChatWheelDB", "ForgeChatWheelCharDB", DEFAULTS)
@@ -440,6 +571,11 @@ events:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "PLAYER_REGEN_DISABLED" then
         -- The last moment override bindings can change: drop ours, the wheel stays clickable.
         if ClearOverrideBindings then pcall(ClearOverrideBindings, wheel) end
+    elseif event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
+        local fn = ...  -- (addon, function)
+        if arg1 == ADDON then ns.Fallback(event .. " " .. tostring(fn)) end
+    elseif string.sub(event, 1, 9) == "CHAT_MSG_" then
+        ns.Echo(arg1)
     elseif event == "PLAYER_REGEN_ENABLED" then
         -- Keys only while open; anything left over (closed mid-fight) is cleared.
         if ns.IsOpen() then bindKeys() else unbindKeys() end

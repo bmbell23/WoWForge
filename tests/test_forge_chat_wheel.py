@@ -11,7 +11,11 @@ sent, emotes, overrides, opened = {}, {}, {}, {}
 group = { party = false, raid = false, instance = false, pvp = false }
 target = nil
 LE_PARTY_CATEGORY_INSTANCE = 2
-function SendChatMessage(text, chan) sent[#sent + 1] = { text = text, chan = chan } end
+echo = true  -- the server sends our line back as CHAT_MSG_*; false = WoW dropped it
+function SendChatMessage(text, chan)
+  sent[#sent + 1] = { text = text, chan = chan }
+  if echo then fire("CHAT_MSG_" .. chan, text, "Me") end
+end
 function DoEmote(token) emotes[#emotes + 1] = token end
 function IsInGroup(cat)
   if cat == LE_PARTY_CATEGORY_INSTANCE then return group.instance end
@@ -27,7 +31,8 @@ function SetOverrideBindingClick(owner, prio, key, button, action)
 end
 function ClearOverrideBindings() if incombat then error("blocked in combat") end overrides = {} end
 function ChatFrame_OpenChat(text) opened[#opened + 1] = text end
-function GetCursorPosition() return 400, 300 end
+cursor = { 400, 300 }
+function GetCursorPosition() return cursor[1], cursor[2] end
 UISpecialFrames = {}
 """
 
@@ -304,3 +309,81 @@ def test_no_stray_globals():
         "ForgeChatWheelFrame", "ForgeChatWheelKeys", "SLASH_FORGECHATWHEEL1",
         "BINDING_NAME_FORGECHATWHEEL_TOGGLE",
     }
+
+
+def test_a_dropped_line_lands_in_the_chat_box():
+    """#17 in game: emotes went out, /s lines didn't, and WoW said nothing."""
+    lua, g, ns = load()
+    g.echo = False
+    fcw(g)
+    click(ns.slots[1]); click(ns.slots[4])
+    assert len(g.opened) == 0          # it tried to say it first
+    g.runtimers()                      # no echo within 1.5s
+    assert g.opened[1] == "/s Good to see a friendly face out here."
+    assert any("press Enter" in line for line in g.printed.values())
+
+
+def test_an_echoed_line_doesnt_open_the_chat_box():
+    lua, g, ns = load()
+    fcw(g)
+    click(ns.slots[1]); click(ns.slots[4])
+    g.runtimers()
+    assert len(g.sent) == 1 and len(g.opened) == 0
+
+
+def test_blocked_action_falls_back_straight_away():
+    lua, g, ns = load()
+    g.echo = False
+    g.group.party = True
+    fcw(g)
+    click(ns.slots[1]); click(ns.slots[4])
+    g.fire("ADDON_ACTION_BLOCKED", "ForgeChatWheel", "SendChatMessage()")
+    assert g.opened[1] == "/p Good to see a friendly face out here."
+    g.runtimers()
+    assert len(g.opened) == 1          # not twice
+
+
+def test_send_chat_skips_the_try():
+    lua, g, ns = load()
+    fcw(g, "send chat")
+    fcw(g)
+    click(ns.slots[1]); click(ns.slots[4])
+    assert len(g.sent) == 0 and g.opened[1].startswith("/s Good to see")
+
+
+def test_right_stick_points_at_a_slot():
+    lua, g, ns = load()
+    f = g.ForgeChatWheelFrame
+    fcw(g)
+    n = len(ns.Rings())                                   # 7 rings, clockwise from the top
+    f.scripts.OnGamePadStick(f, "Right", 0.0, 1.0, 1.0)   # up
+    assert ns.slots[1].bg.color[3] == pytest.approx(0.87)  # selected = Alliance blue
+    f.scripts.OnGamePadStick(f, "Right", 1.0, 0.0, 1.0)   # right
+    assert ns.slots[3].bg.color[3] == pytest.approx(0.87)
+    f.scripts.OnGamePadStick(f, "Right", 0.0, -1.0, 0.2)  # barely pushed: ignored
+    assert ns.slots[3].bg.color[3] == pytest.approx(0.87)
+    f.scripts.OnGamePadStick(f, "Left", 0.0, -1.0, 1.0)   # the movement stick: ignored
+    assert ns.slots[3].bg.color[3] == pytest.approx(0.87)
+    f.scripts.OnGamePadStick(f, "Right", 0.0, -1.0, 1.0)  # down: between 4 and 5 of 7, rounds to 5
+    assert ns.slots[5].bg.color[3] == pytest.approx(0.87)
+    assert n == 7
+    g.ForgeChatWheelKeys.scripts.OnClick(g.ForgeChatWheelKeys, g.overrides.PADRSTICK)  # R3 picks
+    assert ns.center.label.text.startswith("Taunts")  # slot 5
+
+
+def test_moving_the_cursor_points_too():
+    lua, g, ns = load()
+    f = g.ForgeChatWheelFrame
+    lua.execute("function ForgeChatWheelFrame:GetCenter() return 400, 300 end")
+    fcw(g)
+    f.scripts.OnUpdate(f)                                  # opened, not moved: nothing changes
+    assert ns.slots[1].bg.color[3] == pytest.approx(0.87)
+    g.cursor[1], g.cursor[2] = 410, 290                    # a wobble inside the dead zone
+    f.scripts.OnUpdate(f)
+    assert ns.slots[1].bg.color[3] == pytest.approx(0.87)
+    g.cursor[1], g.cursor[2] = 520, 300                    # well to the right
+    f.scripts.OnUpdate(f)
+    assert ns.slots[3].bg.color[3] == pytest.approx(0.87)
+    g.ForgeChatWheelKeys.scripts.OnClick(g.ForgeChatWheelKeys, "NEXT")  # keys still work after
+    f.scripts.OnUpdate(f)
+    assert ns.slots[4].bg.color[3] == pytest.approx(0.87)
