@@ -1,0 +1,5 @@
+<Bindings>
+    <Binding name="FORGEMINIMAP_TOGGLE" header="FORGEMINIMAP">
+        SlashCmdList.FORGEMINIMAP("toggle")
+    </Binding>
+</Bindings>

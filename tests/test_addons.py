@@ -1,5 +1,6 @@
 """Addon checks: packaging (Python) and ForgeXP behaviour against a stubbed WoW API (Lua 5.1 via lupa)."""
 import io
+import re
 import zipfile
 from pathlib import Path
 
@@ -7,69 +8,29 @@ import pytest
 
 from wowforge.services import addons
 
-lua51 = pytest.importorskip("lupa.lua51")
-ROOT = Path(__file__).resolve().parents[1] / "addons"
+pytest.importorskip("lupa.lua51")
+from wowstub import ROOT, load_addon, new_globals  # noqa: E402
 
-# Just enough of the WoW API for ForgeXP: frames record calls, units come from `state`.
-STUB = r"""
+# The XP bits of the WoW API, on top of the shared stub.
+XP_API = r"""
 state = { level = 12, xp = 0, xpmax = 1000, exhaustion = nil }
-printed = {}
-function print(s) printed[#printed + 1] = s end
-local Frame = {}
-Frame.__index = function(t, k)
-  if Frame[k] then return Frame[k] end
-  return function(self, ...) return nil end      -- every other widget method is a no-op
-end
-function Frame:Show() self.shown = true end
-function Frame:Hide() self.shown = false end
-function Frame:IsShown() return self.shown end
-function Frame:SetScript(name, fn) self.scripts[name] = fn end
-function Frame:HookScript(name, fn) self.hooks[name] = fn end
-function Frame:RegisterEvent(e) self.events[e] = true end
-function Frame:SetText(s) self.text = s end
-function Frame:SetTextColor(r, g, b) self.color = { r, g, b } end
-function Frame:CreateFontString() return newframe() end
-function Frame:SetAlpha(a) self.alpha = a end
-function Frame:ClearAllPoints() self.point = nil end
-function Frame:SetPoint(p, rel, rp, x, y) self.point = { p, rel, rp, x, y } end
-function Frame:GetName() return self.name end
-function Frame:GetChildren() return unpack(rawget(self, "children") or {}) end
-function Frame:GetRegions() return unpack(rawget(self, "regions") or {}) end
-function Frame:SetParent(p) self.parent = p end
-function Frame:GetFrameLevel() return 1 end
--- Effective alpha, the way WoW multiplies it down the parent chain.
-function Frame:GetEffectiveAlpha() local p = rawget(self, "parent"); return self.alpha * (p and p:GetEffectiveAlpha() or 1) end
-function newframe(name) return setmetatable({ scripts = {}, hooks = {}, events = {}, shown = true, alpha = 1, name = name }, Frame) end
-function CreateFrame(_, name) local f = newframe(name); if name then _G[name] = f end; return f end
-UIParent = newframe("UIParent")
 MainMenuExpBar = newframe("MainMenuExpBar")
 MainMenuExpBar.regions = { newframe() }  -- the bar's art
-function GetMouseFocus() return mouseover end
-SlashCmdList = {}
 function UnitLevel() return state.level end
 function UnitXP() return state.xp end
 function UnitXPMax() return state.xpmax end
 function GetXPExhaustion() return state.exhaustion end
 function GetMaxPlayerLevel() return 60 end
-function fire(event, ...) ForgeXPFrame.scripts.OnEvent(ForgeXPFrame, event, ...) end
 """
 
 
-def load(saved_account=None, saved_char=None):
-    lua = lua51.LuaRuntime(unpack_returned_tuples=True)
-    lua.execute(STUB)
-    g = lua.globals()
+def load(saved_account=None, saved_char=None, extra=""):
+    saved = {}
     if saved_account is not None:
-        lua.execute(f"ForgeXPDB = {saved_account}")
+        saved["ForgeXPDB"] = saved_account
     if saved_char is not None:
-        lua.execute(f"ForgeXPCharDB = {saved_char}")
-    ns = lua.table()
-    for f in ("lib/ForgeDB.lua", "ForgeXP/ForgeXP.lua"):
-        chunk = lua.execute(f"return loadstring(...)", (ROOT / f).read_text())
-        chunk("ForgeXP", ns)
-    g.fire("ADDON_LOADED", "ForgeXP")
-    g.fire("PLAYER_ENTERING_WORLD")
-    return lua, g, ns
+        saved["ForgeXPCharDB"] = saved_char
+    return load_addon("ForgeXP", extra=XP_API + extra, saved=saved)
 
 
 def color(ns):
@@ -146,7 +107,7 @@ def test_no_mover_of_its_own():
 
 def test_waits_out_combat_before_re_anchoring():
     lua, g, ns = load()
-    lua.execute('MyBar = newframe("MyBar"); mouseover = MyBar; function InCombatLockdown() return incombat end')
+    lua.execute('MyBar = newframe("MyBar"); mouseover = MyBar')
     g.incombat = True
     g.SlashCmdList.FORGEXP("frame")
     assert ns.frame.point[2].name == "MainMenuExpBar"
@@ -157,28 +118,18 @@ def test_waits_out_combat_before_re_anchoring():
 
 def test_follows_the_bar_when_it_hides():
     lua, g, ns = load()
-    g.MainMenuExpBar.shown = False
-    g.MainMenuExpBar.hooks.OnHide(g.MainMenuExpBar)
+    g.MainMenuExpBar.Hide(g.MainMenuExpBar)
     assert not ns.frame.shown
-    g.MainMenuExpBar.shown = True
-    g.MainMenuExpBar.hooks.OnShow(g.MainMenuExpBar)
+    g.MainMenuExpBar.Show(g.MainMenuExpBar)
     assert ns.frame.shown
 
 
 def test_newer_status_bar_container_wins_and_keeps_edit_mode_highlight():
-    lua = lua51.LuaRuntime(unpack_returned_tuples=True)
-    lua.execute(STUB)
-    lua.execute("""
+    lua, g, ns = load(extra="""
       MainStatusTrackingBarContainer = newframe("MainStatusTrackingBarContainer")
       local c = MainStatusTrackingBarContainer
       c.Selection = newframe(); c.bar = newframe(); c.children = { c.Selection, c.bar }
     """)
-    g = lua.globals()
-    ns = lua.table()
-    for f in ("lib/ForgeDB.lua", "ForgeXP/ForgeXP.lua"):
-        lua.execute("return loadstring(...)", (ROOT / f).read_text())("ForgeXP", ns)
-    g.fire("ADDON_LOADED", "ForgeXP")
-    g.fire("PLAYER_ENTERING_WORLD")
     c = g.MainStatusTrackingBarContainer
     assert ns.frame.point[2].name == c.name
     assert c.bar.alpha == 0 and c.Selection.alpha == 1 and c.alpha == 1
@@ -224,23 +175,30 @@ def test_per_character_choice_survives_reload():
 
 
 def test_no_stray_globals():
-    lua = lua51.LuaRuntime()
-    lua.execute(STUB)
-    before = set(lua.execute("local t = {} for k in pairs(_G) do t[#t+1] = k end return t").values())
-    ns = lua.table()
-    for f in ("lib/ForgeDB.lua", "ForgeXP/ForgeXP.lua"):
-        lua.execute("return loadstring(...)", (ROOT / f).read_text())("ForgeXP", ns)
-    after = set(lua.execute("local t = {} for k in pairs(_G) do t[#t+1] = k end return t").values())
-    assert after - before == {"ForgeXPFrame", "SLASH_FORGEXP1"}
+    assert new_globals("ForgeXP", XP_API) == {"ForgeXPFrame", "SLASH_FORGEXP1"}
 
 
 def test_every_addon_checks_clean_and_zips_as_one_folder():
     found = addons.discover(ROOT)
-    assert [a.name for a in found] == ["ForgeXP"]
+    assert {"ForgeXP", "ForgeMinimap"} <= {a.name for a in found}
     for a in found:
         assert addons.check(a, ROOT) == []
         names = zipfile.ZipFile(io.BytesIO(addons.build_zip(a, ROOT))).namelist()
-        assert names == ["ForgeXP/ForgeXP.toc", "ForgeXP/Libs/ForgeDB.lua", "ForgeXP/ForgeXP.lua"]
+        want = [f"{a.name}/{a.name}.toc"] + [f"{a.name}/{f.replace(chr(92), '/')}" for f in a.files]
+        if (ROOT / a.name / "Bindings.xml").is_file():
+            want.append(f"{a.name}/Bindings.xml")
+        assert names == want
+        assert all(n.startswith(a.name + "/") for n in names)
+
+
+@pytest.mark.parametrize("name", [a.name for a in addons.discover(ROOT)])
+def test_rules_from_the_field(name):
+    """Lessons from ForgeXP, checked for every addon (see addons/README.md)."""
+    a = addons.get(name, ROOT)
+    assert a.files[:2] == ["Libs\\ForgeDB.lua", "Libs\\ForgeUI.lua"], "load the shared libs first"
+    src = (ROOT / name / f"{name}.lua").read_text()
+    defaults = src[src.find("local DEFAULTS"):].split("\n}", 1)[0]
+    assert not re.search(r"\br\s*=\s*[\d.]+\s*,\s*g\s*=", defaults), "colours are constants, not saved settings (ForgeDB saves defaults)"
 
 
 def test_wrong_interface_is_rejected(tmp_path):
@@ -253,10 +211,11 @@ def test_wrong_interface_is_rejected(tmp_path):
 
 def test_download_routes(client):
     idx = client.get("/addons/index.json").json()
-    assert idx[0]["name"] == "ForgeXP" and idx[0]["zip"] == "/addons/ForgeXP.zip"
+    xp = next(a for a in idx if a["name"] == "ForgeXP")
+    assert xp["zip"] == "/addons/ForgeXP.zip" and xp["version"] == addons.get("ForgeXP", ROOT).version
     r = client.get("/addons/ForgeXP.zip")
     assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
-    assert "ForgeXP-1.1.1.zip" in r.headers["content-disposition"]
+    assert addons.get("ForgeXP", ROOT).zip_name in r.headers["content-disposition"]
     ps = client.get("/addons/install.ps1").text
     assert "__WOWFORGE__" not in ps and "/addons/index.json" in ps
     assert client.get("/addons/Nope.zip").status_code == 404

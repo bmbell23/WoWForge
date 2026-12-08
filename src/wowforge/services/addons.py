@@ -15,6 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3] / "addons"
 INTERFACE = "16001"  # WoW Forever 1.60.1, from select(4, GetBuildInfo())
+EXTRAS = ("Bindings.xml",)  # loaded by WoW from the addon folder, never listed in the .toc
 _COLOR = re.compile(r"\|c[0-9a-fA-F]{8}|\|r")
 
 
@@ -93,4 +94,7 @@ def build_zip(addon: Addon, root: Path = ROOT) -> bytes:
         z.write(root / addon.name / f"{addon.name}.toc", f"{addon.name}/{addon.name}.toc")
         for entry in addon.files:
             z.write(_source(addon, entry, root), f"{addon.name}/{entry.replace(chr(92), '/')}")
+        for extra in EXTRAS:  # files WoW loads by name without a .toc entry
+            if (root / addon.name / extra).is_file():
+                z.write(root / addon.name / extra, f"{addon.name}/{extra}")
     return buf.getvalue()

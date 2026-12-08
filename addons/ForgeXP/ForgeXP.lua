@@ -4,6 +4,7 @@
 -- (edit mode, movers, fader addons) does the same to ForgeXP.
 -- Settings are account-wide unless this character opts in with /fxp char.
 local ADDON, ns = ...
+local UI = ns.ForgeUI
 
 -- The client's XP bar, newest UI first. /fxp frame (while hovering) overrides it.
 local HOSTS = { "MainStatusTrackingBarContainer", "StatusTrackingBarManager", "MainMenuExpBar" }
@@ -59,30 +60,14 @@ end
 
 -- The host bar: the user's pick, else the first default that exists.
 function ns.Host()
-    local name = db and db.profile.anchor
-    if name and _G[name] then return _G[name], name end
-    for _, n in ipairs(HOSTS) do
-        if _G[n] then return _G[n], n end
-    end
+    return UI.Find(HOSTS, db and db.profile.anchor)
 end
 
--- Invisible, not hidden: a hidden bar can't be moved, and it keeps its hover tooltip.
--- Only the bar's art (its textures and child frames) goes to alpha 0; the bar's own
--- alpha is left to the client and fader addons, and ForgeXP (a child) inherits it.
--- An Edit Mode system keeps its selection highlight, so it can still be grabbed.
+-- The bar's art goes invisible, the bar stays real (ForgeUI.SetArtVisible).
 local function setVisible(host, on)
-    local a = on and 1 or 0
-    local selection = rawget(host, "Selection")
-    for _, child in ipairs({ host:GetChildren() }) do
-        if child ~= selection and child ~= frame then child:SetAlpha(a) end
-    end
-    for _, region in ipairs({ host:GetRegions() }) do region:SetAlpha(a) end
-    if host.GetStatusBarTexture then
-        local tex = host:GetStatusBarTexture()
-        if tex then tex:SetAlpha(a) end
-    end
+    UI.SetArtVisible(host, on, frame)
     for _, n in ipairs(EXTRAS) do
-        if _G[n] then _G[n]:SetAlpha(a) end
+        if _G[n] then _G[n]:SetAlpha(on and 1 or 0) end
     end
 end
 
@@ -99,18 +84,10 @@ local function follow(host, name)
     end
 end
 
-local pending = false
-local function applyLayout()
-    if not db then return end
-    -- Anchored to a (possibly protected) bar: don't re-anchor mid-fight, do it after.
-    if InCombatLockdown and InCombatLockdown() then pending = true return end
-    pending = false
+local function layout()
     local host, name = ns.Host()
-    frame:SetParent(host or UIParent)  -- the bar's alpha, scale and visibility carry to us
-    frame:ClearAllPoints()
+    UI.RideOn(frame, host)  -- a child of the bar: its alpha, scale and visibility carry to us
     if host then
-        frame:SetFrameLevel((host:GetFrameLevel() or 0) + 10)
-        frame:SetPoint("CENTER", host, "CENTER", 0, 0)
         setVisible(host, not db.profile.hideBlizzard)
         follow(host, name)
     else
@@ -119,16 +96,12 @@ local function applyLayout()
     frame:SetScale(db.profile.scale)
     frame:EnableMouse(false)  -- clicks and hover fall through to the real bar
 end
-ns.ApplyLayout = applyLayout
 
--- The frame under the mouse, on old and new clients.
-local function mouseFrame()
-    if GetMouseFoci then
-        local foci = GetMouseFoci()
-        return foci and foci[1]
-    end
-    return GetMouseFocus and GetMouseFocus()
+local function applyLayout()
+    if not db then return end
+    UI.OutOfCombat("ForgeXP.layout", layout)  -- attached to a (maybe protected) bar
 end
+ns.ApplyLayout = applyLayout
 
 local function say(msg) print("|cff3fa0ffForgeXP|r " .. msg) end
 
@@ -148,17 +121,14 @@ SlashCmdList.FORGEXP = function(input)
             if old then setVisible(old, true) end
             p.anchor = nil; say("back on the default XP bar")
         else
-            local f = mouseFrame()
-            local name = f and f ~= WorldFrame and f.GetName and f:GetName()
-            if not name or name == "" then
+            local f, name = UI.PickHovered(frame)
+            if not f then
                 say("hover the XP bar (a named frame) and type /fxp frame again")
                 return
             end
-            if f ~= frame then
-                local old = ns.Host()
-                if old and old ~= f then setVisible(old, true) end
-                p.anchor = name; say("riding on " .. name)
-            end
+            local old = ns.Host()
+            if old and old ~= f then setVisible(old, true) end
+            p.anchor = name; say("riding on " .. name)
         end
     elseif cmd == "scale" and tonumber(arg) then
         p.scale = math.max(0.5, math.min(3, tonumber(arg))); say("scale " .. p.scale)
@@ -191,7 +161,6 @@ frame:RegisterEvent("PLAYER_XP_UPDATE")
 frame:RegisterEvent("PLAYER_LEVEL_UP")
 frame:RegisterEvent("UPDATE_EXHAUSTION")
 frame:RegisterEvent("PLAYER_UPDATE_RESTING")
-frame:RegisterEvent("PLAYER_REGEN_ENABLED")
 frame:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" then
         if arg1 == ADDON then
@@ -199,8 +168,6 @@ frame:SetScript("OnEvent", function(_, event, arg1)
             ns.db = db
             applyLayout()
         end
-    elseif event == "PLAYER_REGEN_ENABLED" then
-        if db and pending then applyAll() end
     elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_LEVEL_UP" then
         if db then applyAll() end
     else
