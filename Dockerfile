@@ -15,6 +15,7 @@ COPY src ./src
 COPY alembic ./alembic
 COPY alembic.ini ./
 COPY scripts ./scripts
+COPY addons ./addons
 
 RUN pip install --no-cache-dir -e .
 

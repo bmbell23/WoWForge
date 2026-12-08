@@ -344,3 +344,8 @@ a.hero-top:hover h2 { text-decoration: underline; text-decoration-color: var(--c
 .addpanel .form { margin: 0; }
 .addpanel .form input { flex: 1; min-width: 0; width: 7rem; }
 .addmenu + .ver { margin-left: .75rem; }
+
+.addon-list { display: grid; gap: .75rem; }
+.card.addon { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.btn { display: inline-block; padding: .5rem 1rem; border-radius: 8px; background: var(--gold); color: #0b1730; font-weight: 800; text-decoration: none; }
+.panel pre { background: rgba(0,0,0,.35); padding: .75rem 1rem; border-radius: 8px; overflow-x: auto; }

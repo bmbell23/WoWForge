@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Addons · WoWForge{% endblock %}
+{% block content %}
+<section class="panel">
+  <h2>Addons</h2>
+  <p class="muted">Built from <code>addons/</code> in the WoWForge repo for WoW Forever (Interface 16001).</p>
+  <div class="addon-list">
+    {% for a in addons %}
+    <div class="card addon">
+      <div>
+        <b>{{ a.title }}</b> <span class="muted small">v{{ a.version }}</span>
+        <p class="muted small">{{ a.notes }}</p>
+      </div>
+      <a class="btn" href="/addons/{{ a.name }}.zip" download>Download</a>
+    </div>
+    {% else %}
+    <p class="muted">No addons yet.</p>
+    {% endfor %}
+  </div>
+</section>
+<section class="panel">
+  <h2>Install on the Ally</h2>
+  <p><b>One line, all addons:</b> open PowerShell and run</p>
+  <pre><code>irm {{ base }}/addons/install.ps1 | iex</code></pre>
+  <p class="muted small">It downloads each addon above and swaps in its folder under
+    <code>C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns</code>. Other addons are left alone.</p>
+  <p><b>By hand:</b> download a zip, extract it into that AddOns folder so you get
+    <code>AddOns\ForgeXP\ForgeXP.toc</code>, then <code>/reload</code> in game (restart WoW for a brand-new addon).</p>
+</section>
+{% endblock %}
