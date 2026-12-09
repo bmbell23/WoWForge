@@ -20,7 +20,7 @@
 --              Placeholders work in it. Sent just before the spoken line, optional
 --   me_variants = { ROGUE = "...", Dwarf = "...", ["Dwarf ROGUE"] = "..." }, optional: the action
 --              for some characters, keyed and ranked exactly like variants, else me
---   me_after = true to send the action after the spoken line instead of before, optional
+--   me_before = true to send the action before the spoken line (default: after it), optional
 --   chan     = "YELL", "SAY" or "EMOTE" to override the automatic channel, optional
 --   fav      = true to put it on the wheel, optional
 --   race     = { "Dwarf", "DarkIronDwarf" }  only for these races, optional
@@ -228,7 +228,7 @@ ns.LINES = {
               Gnome = "Take care, %t, and mind the murlocs! I've built a murloc deterrent, but it only works when it's switched on.",
           } },
         { label = "Gotta run", fav = true, emote = "BYE",
-          me = "hitches %p pack and breaks into a jog, waving over %p shoulder.", me_after = true,
+          me = "hitches %p pack and breaks into a jog, waving over %p shoulder.",
           text = "I've got to run, %t. Thank you for the company, and for being one of the good ones. I'll buy the first round next time." },
         { label = "See you at home", emote = "BYE",
           text = "I'll see you back in %h, %t. When the road is long, it helps to know where the fire is waiting.",
@@ -405,7 +405,7 @@ ns.LINES = {
               Dwarf = "Fine teamwork, everyone! Stout as a mountain wall and twice as hard to get past. Ye'd all be welcome in Ironforge.",
           } },
         { label = "Drink on me", emote = "CHEER",
-          me = "pulls a few coins from %p purse and sets them on an imaginary bar with a flourish.", me_after = true,
+          me = "pulls a few coins from %p purse and sets them on an imaginary bar with a flourish.",
           me_variants = {
               Dwarf = "slams a fist on the nearest flat surface and calls for a round of the good stuff.",
               ROGUE = "flips %t a coin and winks, a little too practiced about it.",

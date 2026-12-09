@@ -77,6 +77,10 @@ def lit(slot):
 
 
 def last_sent(g):
+    """The last spoken message: a line's custom /e action (#29) follows it on EMOTE."""
+    for i in range(len(g.sent), 0, -1):
+        if g.sent[i].chan != "EMOTE":
+            return g.sent[i]
     return g.sent[len(g.sent)]
 
 
@@ -1341,7 +1345,7 @@ def test_built_in_lines_are_in_character_length():
 
 def test_the_toc_version_is_1_4_0_and_help_documents_the_placeholders():
     toc = (ROOT / "ForgeChatWheel" / "ForgeChatWheel.toc").read_text()
-    assert "## Version: 1.6.0" in toc
+    assert "## Version: 1.6.1" in toc
     lua, g, ns = load()
     fcw(g, "help")
     out = "\n".join(str(v) for v in g.printed.values())
@@ -1479,18 +1483,18 @@ def test_the_flight_log_records_and_is_capped():
 
 # ---- #29: custom /e actions and pronouns
 
-def test_a_custom_action_goes_out_on_emote_before_the_line():
+def test_a_custom_action_goes_out_on_emote_after_the_line():
     lua, g, ns = load()
     lua.execute("UnitSex = function() return 2 end")
     ns.Say(lua.eval('{ text = "Shame about the bandits.", me = "flips a coin in %p hand, slyly." }'))
-    assert g.sent[1].chan == "EMOTE" and g.sent[1].text == "flips a coin in his hand, slyly."
-    assert g.sent[2].chan == "SAY" and g.sent[2].text == "Shame about the bandits."
+    assert g.sent[1].chan == "SAY" and g.sent[1].text == "Shame about the bandits."
+    assert g.sent[2].chan == "EMOTE" and g.sent[2].text == "flips a coin in his hand, slyly."
 
 
-def test_me_after_sends_the_action_last():
+def test_me_before_sends_the_action_first():
     lua, g, ns = load()
-    ns.Say(lua.eval('{ text = "Farewell.", me = "turns away.", me_after = true }'))
-    assert g.sent[1].text == "Farewell." and g.sent[2].chan == "EMOTE"
+    ns.Say(lua.eval('{ text = "Farewell.", me = "turns away.", me_before = true }'))
+    assert g.sent[1].chan == "EMOTE" and g.sent[2].text == "Farewell."
 
 
 @pytest.mark.parametrize("sex,want", [(2, "he grins at him, his"), (3, "she grins at her, her"),
@@ -1515,7 +1519,7 @@ def test_an_action_on_a_stick_pick_needs_no_press():
     lua.execute("IsInGroup = function(c) return c == nil end")
     ns.via = "stick"
     ns.Say(lua.eval('{ text = "Ready?", me = "checks %p straps." }'))
-    assert g.sent[1].chan == "EMOTE" and g.sent[2].chan == "PARTY"
+    assert g.sent[1].chan == "PARTY" and g.sent[2].chan == "EMOTE"
 
 
 def test_add_takes_a_trailing_custom_action():

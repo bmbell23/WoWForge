@@ -499,9 +499,10 @@ function ns.Say(line)
     local parts = ns.Split(ns.Spoken(line))
     local chan = ns.Channel(line)
     queued, pending = nil, {}
-    -- The custom /e action goes first ("flips a coin... ") unless me_after; /e needs no press.
+    -- The custom /e action follows the words (the speaking animation plays first), unless
+    -- me_before; /e needs no press (#29).
     local action = ns.Action(line)
-    if action and not line.me_after then sendOne(string.sub(action, 1, CHAT_MAX), "EMOTE") end
+    if action and line.me_before then sendOne(string.sub(action, 1, CHAT_MAX), "EMOTE") end
     if parts[1] ~= "" then
         if db.profile.send == "chat" or (ns.via == "stick" and NEEDS_PRESS[chan]) then
             ns.ToChatBox(parts[1], chan)
@@ -513,7 +514,7 @@ function ns.Say(line)
             end
         end
     end
-    if action and line.me_after then sendOne(string.sub(action, 1, CHAT_MAX), "EMOTE") end
+    if action and not line.me_before then sendOne(string.sub(action, 1, CHAT_MAX), "EMOTE") end
     if line.emote and DoEmote then DoEmote(string.upper(line.emote)) end
 end
 
