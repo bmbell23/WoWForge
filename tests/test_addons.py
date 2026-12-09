@@ -213,13 +213,14 @@ def test_no_stray_globals():
 
 def test_every_addon_checks_clean_and_zips_as_one_folder():
     found = addons.discover(ROOT)
-    assert {"ForgeXP", "ForgeMinimap"} <= {a.name for a in found}
+    assert {"ForgeXP", "ForgeMinimap", "ForgeChatWheel"} <= {a.name for a in found}
     for a in found:
         assert addons.check(a, ROOT) == []
         names = zipfile.ZipFile(io.BytesIO(addons.build_zip(a, ROOT))).namelist()
         want = [f"{a.name}/{a.name}.toc"] + [f"{a.name}/{f.replace(chr(92), '/')}" for f in a.files]
         if (ROOT / a.name / "Bindings.xml").is_file():
             want.append(f"{a.name}/Bindings.xml")
+        want += [f"{a.name}/Art/{p.name}" for p in addons.art_files(a, ROOT)]
         assert names == want
         assert all(n.startswith(a.name + "/") for n in names)
 
@@ -232,6 +233,7 @@ def test_rules_from_the_field(name):
     src = (ROOT / name / f"{name}.lua").read_text()
     defaults = src[src.find("local DEFAULTS"):].split("\n}", 1)[0]
     assert not re.search(r"\br\s*=\s*[\d.]+\s*,\s*g\s*=", defaults), "colours are constants, not saved settings (ForgeDB saves defaults)"
+    assert not re.search(r"\{\s*\{", defaults), "no lists of tables in DEFAULTS: ForgeDB merges them back after a delete (#17)"
 
 
 def test_wrong_interface_is_rejected(tmp_path):

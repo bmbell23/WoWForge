@@ -14,6 +14,11 @@ addons/
     ForgeMinimap.toc
     ForgeMinimap.lua
     Bindings.xml         keybinds; WoW loads it by name, so it's NOT listed in the .toc
+  ForgeChatWheel/
+    ForgeChatWheel.toc
+    Lines.lua            the built-in lines (data in git); in-game edits are a saved copy
+    ForgeChatWheel.lua
+    Bindings.xml
 ```
 The folder name, the `.toc` name and the addon name must match, or WoW won't list it.
 
@@ -72,7 +77,14 @@ Each of these cost a round trip with Brandon in game. `lib/ForgeUI.lua` does the
 8. **Ship a `/<cmd> debug`** for anything that fights other addons: `UI.SetDebug` prints who
    showed a kept-hidden frame (`debugstack`), so "it still happens" is fixed in one round trip.
 9. **Never write fields onto Blizzard frames** (taint). Keep our state in local tables.
-10. **Ship check**: after a merge, the deploy takes a minute or two. The installer prints
+10. **User-editable lists never go in `DEFAULTS`.** ForgeDB fills defaults into saved tables
+   recursively, so a line deleted in game comes back at the next login. Ship the list as data
+   (`Lines.lua`), keep `false` in `DEFAULTS`, and copy it into the profile on the first edit (#17).
+11. **Chat and keys**: `/s` and `/y` outdoors need a hardware event, so send from a click or a
+   click binding (`SetOverrideBindingClick` on a named hidden button, the action as the "mouse
+   button"), never from a timer. Override bindings can't change in combat: drop them on
+   `PLAYER_REGEN_DISABLED`, put them back on `PLAYER_REGEN_ENABLED`, keep the frame clickable (#17).
+12. **Ship check**: after a merge, the deploy takes a minute or two. The installer prints
    `old -> new` per addon. `unchanged` right after a merge means the deploy hasn't finished yet:
    check `/addons`, then run it again.
 

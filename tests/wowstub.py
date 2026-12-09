@@ -40,8 +40,41 @@ function Frame:SetScript(name, fn) self.scripts[name] = fn end
 function Frame:HookScript(name, fn) self.hooks[name] = self.hooks[name] or {}; table.insert(self.hooks[name], fn) end
 function Frame:RegisterEvent(e) self.events[e] = true end
 function Frame:SetText(s) self.text = s end
+function Frame:GetText() return rawget(self, "text") or "" end   -- EditBox / FontString
 function Frame:SetTextColor(r, g, b) self.color = { r, g, b } end
 function Frame:CreateFontString() return newframe() end
+function Frame:CreateTexture() return newframe() end
+function Frame:SetColorTexture(r, g, b, a) self.color = { r, g, b, a } end
+function Frame:SetScale(s) self.scale = s end
+-- Sizes and text metrics. Text is "monospaced": every character is half the font size wide and a
+-- line is 1.2 x the size tall, wrapped greedily at the word on SetWidth (no width = one line).
+function Frame:SetSize(w, h) self.w, self.h = w, h end
+function Frame:SetWidth(w) self.w = w end
+function Frame:SetHeight(h) self.h = h end
+function Frame:GetWidth() return rawget(self, "w") end
+function Frame:GetHeight() return rawget(self, "h") end
+function Frame:SetFont(path, size, flags) self.font = { path, size, flags }; return true end
+function Frame:GetFont()
+  local f = rawget(self, "font") or { "Fonts\\FRIZQT__.TTF", 12, "" }
+  return f[1], f[2], f[3]
+end
+local function fontsize(self) local f = rawget(self, "font"); return f and f[2] or 12 end
+local function plain(t) return (string.gsub(string.gsub(t or "", "|c%x%x%x%x%x%x%x%x", ""), "|r", "")) end
+function Frame:GetStringWidth() return string.len(plain(rawget(self, "text"))) * fontsize(self) * 0.5 end
+function Frame:GetStringHeight()
+  local size, w, lines, cur = fontsize(self), rawget(self, "w"), 1, 0
+  if not w or w <= 0 then return size * 1.2 end
+  for word in string.gmatch(plain(rawget(self, "text")), "%S+") do
+    local ww = string.len(word) * size * 0.5
+    if cur > 0 and cur + size * 0.5 + ww > w then lines = lines + 1; cur = ww
+    else cur = cur + (cur > 0 and size * 0.5 or 0) + ww end
+  end
+  return lines * size * 1.2
+end
+function Frame:SetRotation(r) self.rotation = r end
+badtextures = {}   -- paths the client "can't load": SetTexture says false, as modern clients do
+function Frame:SetTexture(t) self.texture = t; if badtextures[t] then return false end end
+function Frame:GetCenter() return 400, 300 end
 function Frame:SetAlpha(a) self.alpha = a end
 function Frame:ClearAllPoints() self.point = nil end
 function Frame:SetPoint(p, rel, rp, x, y) self.point = { p, rel, rp, x, y } end
@@ -59,6 +92,7 @@ function newframe(name)
 end
 function CreateFrame(_, name) local f = newframe(name); if name then _G[name] = f end; return f end
 UIParent = newframe("UIParent")
+GameFontNormal = newframe("GameFontNormal")   -- the font object: GetFont() gives the client's font file
 WorldFrame = newframe("WorldFrame")
 SlashCmdList = {}
 incombat = false
