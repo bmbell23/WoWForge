@@ -19,6 +19,10 @@ addons/
     Lines.lua            the built-in lines (data in git); in-game edits are a saved copy
     ForgeChatWheel.lua
     Bindings.xml
+  ForgeBags/             bags in one window, one row per bag; works in combat (#31)
+    ForgeBags.toc
+    ForgeBags.lua
+    Bindings.xml
 ```
 The folder name, the `.toc` name and the addon name must match, or WoW won't list it.
 

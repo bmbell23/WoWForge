@@ -1,0 +1,308 @@
+-- ForgeBags 0.1 (#31): the combat test before the real build.
+-- One window, one row per bag with its free space. Every slot is a Blizzard item button
+-- (ContainerFrameItemButtonTemplate), so right-click uses the item exactly as Blizzard's own
+-- bags do, in combat included. All the buttons are made at load for the biggest bag there is,
+-- so nothing is ever created mid-fight; a bag swap only shows/hides and re-points buttons.
+-- A flight recorder notes what WoW blocked, if anything: /fbag log.
+-- Opens with the keybind (Key Bindings > AddOns) or /fbag. Blizzard's bags are left alone.
+local ADDON, ns = ...
+local UI = ns.ForgeUI
+
+local DEFAULTS = {
+    columns = 12,  -- slots per line before a bag's row wraps
+}
+
+BINDING_NAME_FORGEBAGS_TOGGLE = "ForgeBags: open / close your bags"
+
+local BAGS = { 0, 1, 2, 3, 4 }  -- the backpack and the four bag slots
+local MAX_SLOTS = 36            -- the biggest bag any client has
+local SIZE, GAP, PAD, LABEL = 37, 4, 14, 16
+local TEMPLATE = "ContainerFrameItemButtonTemplate"
+local EMPTY_ART = "Interface\\PaperDoll\\UI-Backpack-EmptySlot"
+
+local db, frame, title, footer
+local holders, buttons, labels = {}, {}, {}  -- by bag; buttons[bag][slot]
+local status = { template = "not built", made = 0, blocked = 0, protected = false }
+local dirty = true
+local events = CreateFrame("Frame")
+ns.events, ns.status, ns.buttons, ns.holders = events, status, buttons, holders
+
+local function say(msg) print("|cff3fa0ffForgeBags|r " .. msg) end
+
+-- Flight recorder in the saved variables (not in DEFAULTS: it's a list).
+local LOG_MAX = 200
+function ns.Log(what)
+    local root = _G.ForgeBagsDB
+    if type(root) ~= "table" then return end
+    if type(root.log) ~= "table" then root.log = {} end
+    local stamp = (date and date("%m-%d %H:%M:%S")) or ""
+    local combat = (InCombatLockdown and InCombatLockdown()) and " [combat]" or ""
+    root.log[#root.log + 1] = stamp .. combat .. " " .. tostring(what)
+    while #root.log > LOG_MAX do table.remove(root.log, 1) end
+end
+
+---------------------------------------------------------------------------
+-- The container API: C_Container on newer clients, the old globals on older ones.
+---------------------------------------------------------------------------
+local function api(name)
+    return (C_Container and C_Container[name]) or _G[name]
+end
+ns.api = (C_Container and C_Container.GetContainerNumSlots) and "C_Container" or "classic"
+
+function ns.NumSlots(bag)
+    local f = api("GetContainerNumSlots")
+    return (f and f(bag)) or 0
+end
+
+-- icon, count, locked, quality, link (all nil for an empty slot)
+function ns.Item(bag, slot)
+    if C_Container and C_Container.GetContainerItemInfo then
+        local i = C_Container.GetContainerItemInfo(bag, slot)
+        if type(i) ~= "table" then return nil end
+        return i.iconFileID, i.stackCount, i.isLocked, i.quality, i.hyperlink
+    elseif GetContainerItemInfo then
+        local tex, count, locked, quality, _, _, link = GetContainerItemInfo(bag, slot)
+        return tex, count, locked, quality, link
+    end
+end
+
+function ns.BagName(bag)
+    if bag == 0 then return BACKPACK_TOOLTIP or "Backpack" end
+    local f = api("GetBagName")
+    return (f and f(bag)) or ("Bag " .. bag)
+end
+
+---------------------------------------------------------------------------
+-- Building: once, at load. Plain (unprotected) frames, so showing, hiding and moving them
+-- is allowed in combat. Only the item buttons carry Blizzard's template.
+---------------------------------------------------------------------------
+local function newButton(holder, bag, slot)
+    local name = holder:GetName() .. "Item" .. slot
+    local ok, b = pcall(CreateFrame, "Button", name, holder, TEMPLATE)
+    if not ok or not b then
+        status.template = "FAILED (" .. tostring(b) .. "), plain buttons: clicks won't use items"
+        b = CreateFrame("Button", name, holder)
+    end
+    b:SetID(slot)
+    b:SetSize(SIZE, SIZE)
+    b:Hide()
+    -- After Blizzard's own click handler (never instead of it): note what was clicked.
+    b:HookScript("OnClick", function(_, button)
+        local _, count, _, _, link = ns.Item(bag, slot)
+        ns.Log(string.format("%s-click bag %d slot %d: %s x%s", tostring(button), bag, slot,
+            tostring(link or "empty"), tostring(count or 0)))
+    end)
+    status.made = status.made + 1
+    return b
+end
+
+function ns.Build()
+    if frame then return end
+    status.template = TEMPLATE
+    local backdrop = BackdropTemplateMixin and "BackdropTemplate" or nil
+    frame = CreateFrame("Frame", "ForgeBagsFrame", UIParent, backdrop)
+    frame:Hide()
+    frame:SetFrameStrata("HIGH")
+    frame:SetClampedToScreen(true)
+    frame:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -80, 110)
+    frame:EnableMouse(true)
+    frame:SetMovable(true)
+    frame:RegisterForDrag("LeftButton")
+    frame:SetScript("OnDragStart", function(self) self:StartMoving() end)
+    frame:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+    if rawget(frame, "SetBackdrop") or (frame.SetBackdrop and not BackdropTemplateMixin) then
+        frame:SetBackdrop({  -- Blizzard's dialog box art
+            bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
+            edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+            tile = true, tileSize = 32, edgeSize = 32,
+            insets = { left = 11, right = 12, top = 12, bottom = 11 },
+        })
+    else
+        local bg = frame:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        bg:SetColorTexture(0, 0, 0, 0.8)
+    end
+    title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -PAD)
+    title:SetText("Bags")
+    footer = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    footer:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", PAD, PAD)
+    pcall(function()
+        local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
+        close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -4, -4)
+    end)
+    if type(UISpecialFrames) == "table" then  -- Escape closes it, like Blizzard's bags
+        table.insert(UISpecialFrames, "ForgeBagsFrame")
+    end
+    frame:SetScript("OnShow", function() ns.Update() end)
+
+    for _, bag in ipairs(BAGS) do
+        -- The holder's ID is the bag: Blizzard's item button reads bag = parent's ID, slot = own ID.
+        local holder = CreateFrame("Frame", "ForgeBagsFrameBag" .. bag, frame)
+        holder:SetID(bag)
+        holders[bag] = holder
+        labels[bag] = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        buttons[bag] = {}
+        for slot = 1, MAX_SLOTS do buttons[bag][slot] = newButton(holder, bag, slot) end
+    end
+    status.protected = (frame.IsProtected and frame:IsProtected()) and true or false
+    ns.frame = frame
+    ns.Log(string.format("built: %d buttons, template %s, api %s, protected %s",
+        status.made, status.template, ns.api, tostring(status.protected)))
+end
+
+---------------------------------------------------------------------------
+-- Layout and contents. Nothing here is protected, so it runs in combat too.
+---------------------------------------------------------------------------
+local function iconOf(b)
+    return rawget(b, "icon") or _G[b:GetName() .. "IconTexture"]
+end
+
+local function paint(b, bag, slot)
+    local tex, count, locked, quality, link = ns.Item(bag, slot)
+    local icon = iconOf(b)
+    if icon then
+        icon:SetTexture(tex or EMPTY_ART)
+        icon:Show()
+    end
+    if SetItemButtonCount then SetItemButtonCount(b, count or 0) end
+    if SetItemButtonDesaturated then SetItemButtonDesaturated(b, locked and true or false) end
+    if SetItemButtonQuality then pcall(SetItemButtonQuality, b, tex and quality or nil, link) end
+    if ContainerFrame_UpdateCooldown then pcall(ContainerFrame_UpdateCooldown, holders[bag], b) end
+    return tex ~= nil
+end
+
+-- Re-lay the rows (bag sizes can change mid-fight: only show/hide/anchor, never create).
+function ns.Update()
+    if not frame then return end
+    dirty = false
+    local cols = math.max(4, math.min(MAX_SLOTS, tonumber(db and db.profile.columns) or 12))
+    local y, width = PAD + LABEL + 4, 0
+    local free, total = 0, 0
+    for _, bag in ipairs(BAGS) do
+        local n = math.min(ns.NumSlots(bag), MAX_SLOTS)
+        local holder, label = holders[bag], labels[bag]
+        if n > 0 then
+            local used = 0
+            for slot = 1, MAX_SLOTS do
+                local b = buttons[bag][slot]
+                if slot <= n then
+                    if paint(b, bag, slot) then used = used + 1 end
+                    local i = slot - 1
+                    b:ClearAllPoints()
+                    b:SetPoint("TOPLEFT", holder, "TOPLEFT", (i % cols) * (SIZE + GAP),
+                        -math.floor(i / cols) * (SIZE + GAP))
+                    b:Show()
+                else
+                    b:Hide()
+                end
+            end
+            label:ClearAllPoints()
+            label:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -y)
+            label:SetText(string.format("%s  |cffffffff%d free|r of %d", ns.BagName(bag), n - used, n))
+            label:Show()
+            y = y + LABEL
+            local lines = math.ceil(n / cols)
+            holder:ClearAllPoints()
+            holder:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -y)
+            holder:SetSize(math.min(n, cols) * (SIZE + GAP), lines * (SIZE + GAP))
+            holder:Show()
+            y = y + lines * (SIZE + GAP) + 6
+            width = math.max(width, math.min(n, cols) * (SIZE + GAP))
+            free, total = free + (n - used), total + n
+        else
+            for slot = 1, MAX_SLOTS do buttons[bag][slot]:Hide() end
+            holder:Hide()
+            label:Hide()
+        end
+    end
+    footer:SetText(string.format("%d free of %d", free, total))
+    ns.free, ns.total = free, total
+    frame:SetSize(math.max(width, 160) + PAD * 2, y + LABEL + PAD)
+end
+
+function ns.Toggle(on)
+    if not frame then return end
+    if on == nil then on = not frame:IsShown() end
+    if on then
+        frame:Show()
+        if dirty then ns.Update() end
+        if InCombatLockdown and InCombatLockdown() then ns.Log("opened in combat") end
+    else
+        frame:Hide()
+    end
+end
+
+---------------------------------------------------------------------------
+-- Slash
+---------------------------------------------------------------------------
+local function statusLine()
+    return string.format("template %s, %d buttons, api %s, frame protected: %s, blocked this session: %d",
+        status.template, status.made, ns.api, tostring(status.protected), status.blocked)
+end
+
+SLASH_FORGEBAGS1 = "/fbag"
+SlashCmdList.FORGEBAGS = function(input)
+    if not db then return end
+    local cmd, arg = string.match(input or "", "^%s*(%S*)%s*(.-)%s*$")
+    cmd = string.lower(cmd or "")
+    if cmd == "" or cmd == "toggle" then
+        ns.Toggle()
+    elseif cmd == "show" then
+        ns.Toggle(true)
+    elseif cmd == "hide" then
+        ns.Toggle(false)
+    elseif cmd == "columns" and tonumber(arg) then
+        db.profile.columns = math.max(4, math.min(MAX_SLOTS, math.floor(tonumber(arg))))
+        ns.Update()
+        say("rows wrap after " .. db.profile.columns .. " slots")
+    elseif cmd == "log" then
+        local log = type(ForgeBagsDB) == "table" and type(ForgeBagsDB.log) == "table" and ForgeBagsDB.log or {}
+        local n = tonumber(arg) or 20
+        say(string.format("last %d of %d log lines:", math.min(n, #log), #log))
+        for i = math.max(1, #log - n + 1), #log do print("  " .. log[i]) end
+    elseif cmd == "char" then
+        db:UseCharacter(true); ns.Update(); say("this character now has its own settings")
+    elseif cmd == "account" then
+        db:UseCharacter(false); ns.Update(); say("this character uses the account-wide settings")
+    elseif cmd == "reset" then
+        db:Reset(); ns.Update(); say("settings reset")
+    else
+        say("/fbag opens and closes your bags (or bind a key: Key Bindings > AddOns). "
+            .. "Also: columns <n>, log [n], char, account, reset")
+        say("now: " .. statusLine())
+    end
+end
+
+---------------------------------------------------------------------------
+-- Events
+---------------------------------------------------------------------------
+events:RegisterEvent("ADDON_LOADED")
+UI.RegisterEvents(events, {
+    "BAG_UPDATE", "BAG_UPDATE_DELAYED", "ITEM_LOCK_CHANGED", "BAG_UPDATE_COOLDOWN",
+    "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN",
+})
+events:SetScript("OnEvent", function(_, event, arg1, arg2)
+    if event == "ADDON_LOADED" then
+        if arg1 == ADDON then
+            db = ns.ForgeDB("ForgeBagsDB", "ForgeBagsCharDB", DEFAULTS)
+            ns.db = db
+            ns.Build()
+        end
+    elseif event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
+        -- arg1 = the addon WoW blames, arg2 = the protected function. Note any of them:
+        -- someone else's hook can still break a click on ours.
+        status.blocked = status.blocked + 1
+        ns.Log(string.format("%s: %s called %s", event, tostring(arg1), tostring(arg2)))
+        if arg1 == ADDON then
+            say("WoW blocked " .. tostring(arg2) .. ". That's what this test is for: send Wren /fbag log.")
+        end
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        ns.Log("combat starts" .. ((frame and frame:IsShown()) and " (bags open)" or ""))
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        ns.Log("combat ends")
+    elseif frame then
+        -- Contents, locks or cooldowns changed: repaint if we're open, else on the next open.
+        if frame:IsShown() then ns.Update() else dirty = true end
+    end
+end)
