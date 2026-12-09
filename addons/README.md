@@ -91,6 +91,10 @@ Each of these cost a round trip with Brandon in game. `lib/ForgeUI.lua` does the
 12. **Ship check**: after a merge, the deploy takes a minute or two. The installer prints
    `old -> new` per addon. `unchanged` right after a merge means the deploy hasn't finished yet:
    check `/addons`, then run it again.
+13. **WoW Forever runs Blizzard's Mainline (retail) UI code** under `## Interface: 16001`
+   (`Blizzard_UIPanels_Game/Mainline/ContainerFrame.lua` in a ForgeBags error, #31). Use retail
+   templates the retail way: item buttons are `CreateFrame("ItemButton", ...)`, not `"Button"`
+   (the template then fails on a missing `NormalTexture`). Keep a fallback for older types.
 
 ## Build, test, ship
 - `pytest` runs each addon under Lua 5.1 (lupa) against the shared fake WoW API in

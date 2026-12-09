@@ -2,7 +2,7 @@
 ## Title: |cff3fa0ffForge|rBags
 ## Notes: Your bags in one window, one row per bag with its free space. Opens and works in combat.
 ## Author: Wren (WoWForge)
-## Version: 0.1.0
+## Version: 0.1.1
 ## SavedVariables: ForgeBagsDB
 ## SavedVariablesPerCharacter: ForgeBagsCharDB
 

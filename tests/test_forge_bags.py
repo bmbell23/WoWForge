@@ -16,13 +16,15 @@ bags = {
   [3] = { size = 0 },
   [4] = { size = 0 },
 }
-templates = {}
+templates, kinds = {}, {}
 local Frame = getmetatable(UIParent)
 function Frame:SetID(id) rawset(self, "id", id) end
 function Frame:GetID() return rawget(self, "id") or 0 end
 local plainCreate = CreateFrame
 function CreateFrame(kind, name, parent, template)
   if template then templates[#templates + 1] = template end
+  if kind == "ItemButton" and no_itembutton then error("Unknown frame type 'ItemButton'") end
+  if template == "ContainerFrameItemButtonTemplate" then kinds[#kinds + 1] = kind end
   if broken_template and template == "ContainerFrameItemButtonTemplate" then error("unknown template") end
   local f = plainCreate(kind, name, parent, template)
   rawset(f, "parent", parent)
@@ -58,6 +60,19 @@ def test_every_button_is_made_at_load_from_blizzards_template():
     assert ns.status.made == 5 * 36  # every bag at its biggest: nothing is created mid-fight
     assert ns.status.template == "ContainerFrameItemButtonTemplate"
     assert not g.ForgeBagsFrame.shown  # closed until asked
+
+
+def test_mainline_client_gets_item_buttons():
+    # WoW Forever runs Mainline UI code: its template breaks on a plain Button (no NormalTexture).
+    lua, g, ns = load()
+    assert set(g.kinds.values()) == {"ItemButton"}
+    assert ns.status.kind == "ItemButton"
+
+
+def test_older_client_falls_back_to_plain_buttons():
+    lua, g, ns = load("no_itembutton = true")
+    assert ns.status.kind == "Button"
+    assert ns.status.made == 180 and ns.status.template == "ContainerFrameItemButtonTemplate"
 
 
 def test_one_row_per_bag_with_its_free_space():

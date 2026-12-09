@@ -1,4 +1,4 @@
--- ForgeBags 0.1 (#31): the combat test before the real build.
+-- ForgeBags 0.1.1 (#31): the combat test before the real build.
 -- One window, one row per bag with its free space. Every slot is a Blizzard item button
 -- (ContainerFrameItemButtonTemplate), so right-click uses the item exactly as Blizzard's own
 -- bags do, in combat included. All the buttons are made at load for the biggest bag there is,
@@ -76,9 +76,18 @@ end
 -- Building: once, at load. Plain (unprotected) frames, so showing, hiding and moving them
 -- is allowed in combat. Only the item buttons carry Blizzard's template.
 ---------------------------------------------------------------------------
+-- WoW Forever 1.60.1 runs Blizzard's Mainline (retail) UI code: its item template expects the
+-- "ItemButton" widget type (which brings NormalTexture), and errors as a plain Button (#31).
+-- Older clients have no ItemButton type, so fall back to Button there.
+local kind
 local function newButton(holder, bag, slot)
     local name = holder:GetName() .. "Item" .. slot
-    local ok, b = pcall(CreateFrame, "Button", name, holder, TEMPLATE)
+    local ok, b
+    if kind ~= "Button" then
+        ok, b = pcall(CreateFrame, "ItemButton", name, holder, TEMPLATE)
+        if ok and b then kind = "ItemButton" elseif not kind then kind = "Button" end
+    end
+    if kind == "Button" then ok, b = pcall(CreateFrame, "Button", name, holder, TEMPLATE) end
     if not ok or not b then
         status.template = "FAILED (" .. tostring(b) .. "), plain buttons: clicks won't use items"
         b = CreateFrame("Button", name, holder)
@@ -146,9 +155,13 @@ function ns.Build()
         for slot = 1, MAX_SLOTS do buttons[bag][slot] = newButton(holder, bag, slot) end
     end
     status.protected = (frame.IsProtected and frame:IsProtected()) and true or false
+    status.kind = kind
+    -- Does Blizzard's button see the right bag? (Mainline reads it through GetBagID.)
+    local probe = buttons[1] and buttons[1][1]
+    status.bagid = probe and probe.GetBagID and tostring(select(2, pcall(probe.GetBagID, probe))) or "n/a"
     ns.frame = frame
-    ns.Log(string.format("built: %d buttons, template %s, api %s, protected %s",
-        status.made, status.template, ns.api, tostring(status.protected)))
+    ns.Log(string.format("built: %d %s buttons, template %s, api %s, protected %s, bag 1 reads as %s",
+        status.made, tostring(kind), status.template, ns.api, tostring(status.protected), status.bagid))
 end
 
 ---------------------------------------------------------------------------
@@ -237,8 +250,9 @@ end
 -- Slash
 ---------------------------------------------------------------------------
 local function statusLine()
-    return string.format("template %s, %d buttons, api %s, frame protected: %s, blocked this session: %d",
-        status.template, status.made, ns.api, tostring(status.protected), status.blocked)
+    return string.format("template %s, %d %s buttons, api %s, frame protected: %s, bag 1 reads as %s, blocked this session: %d",
+        status.template, status.made, tostring(status.kind), ns.api, tostring(status.protected),
+        tostring(status.bagid), status.blocked)
 end
 
 SLASH_FORGEBAGS1 = "/fbag"
