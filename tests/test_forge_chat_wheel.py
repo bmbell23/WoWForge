@@ -534,9 +534,11 @@ def test_stick_point_and_let_go_picks():
     stick(g, 0.0, 0.0)          # let go: opens Thanks
     assert ns.center.label.text == "Thanks"
     stick(g, 1.0, 1.0)          # up and right: slot 2 of 8, the first favourite (slot 1 is Random)
-    stick(g, 0.0, 0.0)          # a /s line: the stick picks it, as an emote (#29)
+    stick(g, 0.0, 0.0)          # a /s line: waits for the stick button's key-up (#29)
+    assert ns.wheel.shown and len(g.sent) == 0
+    stick_up(g)                 # PADRSTICK* released: a real key-up, so a real /s
     assert not ns.wheel.shown and len(g.opened) == 0
-    assert g.sent[1].chan == "EMOTE" and g.sent[1].text.startswith('says, "Thank you')
+    assert last_sent(g).chan == "SAY" and last_sent(g).text.startswith("Thank you")
 
 
 def test_letting_go_without_pointing_does_nothing():
@@ -1366,7 +1368,7 @@ def test_built_in_lines_are_in_character_length():
 
 def test_the_toc_version_is_1_4_0_and_help_documents_the_placeholders():
     toc = (ROOT / "ForgeChatWheel" / "ForgeChatWheel.toc").read_text()
-    assert "## Version: 1.7.0" in toc
+    assert "## Version: 1.8.0" in toc
     lua, g, ns = load()
     fcw(g, "help")
     out = "\n".join(str(v) for v in g.printed.values())
@@ -1377,15 +1379,40 @@ def test_the_toc_version_is_1_4_0_and_help_documents_the_placeholders():
         assert code in header, code
 
 
-def test_stick_release_says_a_say_line_as_an_emote():
-    """A stick release isn't a hardware event, so a /s line goes out as 'says, "..."' on EMOTE (#29)."""
+def stick_up(g):
+    keys = g.ForgeChatWheelKeys
+    keys.scripts.OnClick(keys, "STICK", True)
+    keys.scripts.OnClick(keys, "STICK", False)
+
+
+def test_stick_release_says_a_say_line_out_loud():
+    """Letting go of the stick: its direction button's key-up is a hardware event, so a real /s (#29)."""
     lua, g, ns = load()
     fcw(g)
     ns.Stick("Right", 0.0, 1.0, 1.0); ns.Stick("Right", 0.0, 0.0, 0.0)   # into the first ring
-    assert "wheel key" in ns.hint.text
     ns.Stick("Right", 0.0, 1.0, 1.0); ns.Stick("Right", 0.0, 0.0, 0.0)   # aim Random, let go
+    stick_up(g)
     assert not ns.wheel.shown and len(g.opened) == 0
-    assert len(g.sent) >= 1 and g.sent[1].chan == "EMOTE" and g.sent[1].text.startswith('says, "')
+    assert last_sent(g).chan == "SAY" and all(m.chan != "EMOTE" or not m.text.startswith('says, "') for m in g.sent.values())
+
+
+def test_sliding_round_the_rim_does_not_pick():
+    lua, g, ns = load()
+    fcw(g)
+    ns.Stick("Right", 0.0, 1.0, 1.0); ns.Stick("Right", 0.0, 0.0, 0.0)   # into the first ring
+    ns.Stick("Right", 0.0, 1.0, 1.0); ns.Stick("Right", 1.0, 0.0, 1.0)   # up, then round to the right
+    stick_up(g)                                                            # UP let go, stick still out
+    assert ns.wheel.shown and len(g.sent) == 0
+
+
+def test_stick_buttons_are_bound_and_the_cvar_is_put_back():
+    lua, g, ns = load()
+    lua.execute("cv = { GamePadStickAxisButtons = '0' }; GetCVar = function(k) return cv[k] end; "
+                "SetCVar = function(k, v) cv[k] = v end")
+    fcw(g)
+    assert g.cv.GamePadStickAxisButtons == "1"
+    fcw(g, "close")
+    assert g.cv.GamePadStickAxisButtons == "0"
 
 
 def test_the_wheel_key_still_says_a_say_line_aloud():

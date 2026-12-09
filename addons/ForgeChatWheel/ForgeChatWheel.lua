@@ -75,7 +75,10 @@ local KEYS = {
     ENTER = "PICK", SPACE = "PICK", PAD1 = "PICK",
     BACKSPACE = "BACK", ESCAPE = "BACK", PAD2 = "BACK", PADRSTICK = "PICK",
 }
-for i = 1, 9 do KEYS[tostring(i)] = tostring(i) end  -- (there's no key called "10")
+for i = 1, 9 do KEYS[tostring(i)] = tostring(i) end
+-- The right stick's directions as buttons (CVar GamePadStickAxisButtons, on while the wheel is
+-- open): their release is a real key-up to WoW, so letting go of the stick can /s (#29).
+for _, d in ipairs({ "UP", "DOWN", "LEFT", "RIGHT" }) do KEYS["PADRSTICK" .. d] = "STICK" end  -- (there's no key called "10")
 
 -- Chat type -> the slash that opens the chat box on it ("Talk...").
 local SLASH = {
@@ -511,14 +514,7 @@ function ns.Say(line)
     -- me_before; /e needs no press (#29).
     local action = ns.Action(line)
     if action and line.me_before then sendOne(string.sub(action, 1, CHAT_MAX), "EMOTE") end
-    if parts[1] ~= "" and ns.via == "stick" and NEEDS_PRESS[chan] and db.profile.send ~= "chat" then
-        -- A stick release isn't a key press, so WoW won't let it /s or /y (#17). It can /e,
-        -- so the line goes out as speech in an emote: 'Name says, "Well met!"' (#29).
-        local verb = chan == "YELL" and "yells" or "says"
-        local speech = ns.Split(ns.Spoken(line), CHAT_MAX - 16)
-        sendOne(verb .. ', "' .. speech[1] .. '"', "EMOTE")
-        if speech[2] then sendOne('adds, "' .. speech[2] .. '"', "EMOTE") end
-    elseif parts[1] ~= "" then
+    if parts[1] ~= "" then
         if db.profile.send == "chat" then
             ns.ToChatBox(parts[1], chan)
             if parts[2] then queued = { text = parts[2], chan = chan, after = parts[1] } end
@@ -704,7 +700,7 @@ setFont(hint, HINT_SIZE, "GameFontDisableSmall")
 ns.HINT = "Right stick: point and let go   |   Click or tap to pick   |   Right-click: back   |   /fcw edit"
 -- WoW only lets an addon /say or /yell straight after a real press, and letting go of a
 -- stick isn't one. So in a line ring the stick aims and the wheel key (or a tap) says it.
-ns.HINT_LINES = "Right stick: aim and let go   |   Click, tap or wheel key: say it aloud   |   Right-click: back"
+ns.HINT_LINES = "Right stick: aim and let go   |   Click, tap or wheel key: say it   |   Right-click: back"
 hint:SetText(ns.HINT)
 ns.hint = hint
 
@@ -729,6 +725,10 @@ local keys = CreateFrame("Button", "ForgeChatWheelKeys", wheel)
 keys:RegisterForClicks("AnyUp", "AnyDown")
 local sawDown = false
 keys:SetScript("OnClick", function(_, action, down)
+    if action == "STICK" then
+        if down == false then ns.StickButtonUp() end
+        return
+    end
     if down then sawDown = true elseif sawDown and down == false then return end
     ns.Key(action)
 end)
@@ -910,8 +910,11 @@ function ns.Stick(stick, x, y, len)
         ns.Point(x, y, 0)
         aimed = true
         if ring then ns.aimedLine = true end
+        ns.stickLen = len
     elseif aimed and len < LETGO then
         aimed = false
+        ns.stickLen = len
+        if ns.NeedsPress(sel) then return end  -- the stick button's release (a real key-up) says it
         ns.via = "stick"
         local ok, err = pcall(ns.Pick, sel)
         ns.via = "click"
@@ -925,9 +928,46 @@ local function useStick(on)
     if wheel.EnableGamePadStick then pcall(wheel.EnableGamePadStick, wheel, on) end
 end
 
+-- How far the right stick is pushed right now, from the gamepad itself if the client can say.
+function ns.RightStickLen()
+    if C_GamePad and C_GamePad.GetActiveDeviceID and C_GamePad.GetDeviceMappedState then
+        local ok, state = pcall(function() return C_GamePad.GetDeviceMappedState(C_GamePad.GetActiveDeviceID()) end)
+        local st = ok and type(state) == "table" and type(state.sticks) == "table" and state.sticks[2]
+        if type(st) == "table" and type(st.len) == "number" then return st.len end
+    end
+    return ns.stickLen or 0
+end
+
+-- A right-stick direction button let go. Sliding round the rim lets go of one direction while
+-- the stick is still out, so only a real return to the middle counts.
+function ns.StickButtonUp()
+    if not (ns.IsOpen() and ring and ns.aimedLine and items()[sel]) then return end
+    if ns.RightStickLen() > PUSH then return end
+    if not ns.NeedsPress(sel) then return end  -- the stick's own let-go already picked it
+    ns.Log("stick button says slot " .. tostring(sel))
+    ns.via = "key"
+    ns.Pick(sel)
+    ns.via = "click"
+end
+
+-- While the wheel is open the stick's directions are buttons too; put the player's setting back after.
+local axisWas
+local function axisButtons(on)
+    if not (GetCVar and SetCVar) then return end
+    if on then
+        local ok, v = pcall(GetCVar, "GamePadStickAxisButtons")
+        if ok and v ~= nil then axisWas = v; pcall(SetCVar, "GamePadStickAxisButtons", "1") end
+    elseif axisWas ~= nil then
+        pcall(SetCVar, "GamePadStickAxisButtons", axisWas)
+        axisWas = nil
+    end
+end
+ns.AxisButtons = axisButtons
+
 wheel:SetScript("OnHide", function()  -- however it closes: a pick, Escape, /fcw
     unbindKeys()
     useStick(false)
+    axisButtons(false)
     ns.held, ns.aimedLine = false, false
     ns.Log("closed")
 end)
@@ -1000,6 +1040,7 @@ function ns.Open()
     if GetCursorPosition then lastX, lastY = GetCursorPosition() end  -- opening isn't pointing
     bindKeys()
     useStick(true)
+    axisButtons(true)
     ns.aimedLine = false
     ns.Log("opened")
 end
