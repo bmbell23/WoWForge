@@ -240,14 +240,24 @@ for j = 1, ROWS do
     end)
     at(row.chan.frame, row.frame, X0 + TEXT_W + GAP, 0)
 
-    row.emote = editbox(row.frame, EMOTE_W, BTN_H, 16)
+    row.emote = editbox(row.frame, EMOTE_W, BTN_H, 200)  -- a token, or a custom /e action
     at(row.emote, row.frame, X0 + TEXT_W + CHAN_W + 2 * GAP, 0)
     row.emote:SetScript("OnEnterPressed", function(self)
-        local text = string.gsub(self:GetText() or "", "%s", "")
+        -- One word is an emote token (BOW); more is a custom /e action (#29).
+        local raw = string.gsub(string.gsub(self:GetText() or "", "^%s+", ""), "%s+$", "")
+        raw = string.gsub(raw, "^/e%s+", "")
+        local token = string.match(raw, "^/?(%a+)$")
         self:ClearFocus()
         mutate(function(rs)
             local line = lineOf(rs, j)
-            if line then line.emote = (text ~= "") and string.upper(text) or nil end
+            if not line then return end
+            if raw == "" then
+                line.emote, line.me = nil, nil
+            elseif token then
+                line.emote = string.upper(token)
+            else
+                line.me, line.me_variants = raw, nil
+            end
         end)
     end)
     -- Escape on a box drops what was typed.
@@ -399,7 +409,7 @@ function refresh()
             local nv = ns.VariantCount and ns.VariantCount(line) or 0
             row.note:SetText(nv > 0 and string.format("+%d variant%s", nv, nv == 1 and "" or "s") or "")
             row.chan.label:SetText(line.chan and (CHAN_LABEL[string.upper(line.chan)] or line.chan) or "Auto")
-            row.emote:SetText(line.emote and string.upper(line.emote) or "")
+            row.emote:SetText(line.me or (line.emote and string.upper(line.emote)) or "")
             row.who.label:SetText(whoText(line))
             enable(row.up, i > 1)
             enable(row.down, i < #lines)

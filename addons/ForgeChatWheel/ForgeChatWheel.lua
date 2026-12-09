@@ -75,7 +75,10 @@ local KEYS = {
     ENTER = "PICK", SPACE = "PICK", PAD1 = "PICK",
     BACKSPACE = "BACK", ESCAPE = "BACK", PAD2 = "BACK", PADRSTICK = "PICK",
 }
-for i = 1, 9 do KEYS[tostring(i)] = tostring(i) end  -- (there's no key called "10")
+for i = 1, 9 do KEYS[tostring(i)] = tostring(i) end
+-- The right stick's directions as buttons (CVar GamePadStickAxisButtons, on while the wheel is
+-- open): their release is a real key-up to WoW, so letting go of the stick can /s (#29).
+for _, d in ipairs({ "UP", "DOWN", "LEFT", "RIGHT" }) do KEYS["PADRSTICK" .. d] = "STICK" end  -- (there's no key called "10")
 
 -- Chat type -> the slash that opens the chat box on it ("Talk...").
 local SLASH = {
@@ -191,7 +194,7 @@ end
 
 -- A random line of the ring's pool, never the one drawn last (when there's another to draw).
 local lastRandom
-local function lineKey(line) return (line.label or "") .. "|" .. (line.text or "") .. "|" .. (line.emote or "") end
+local function lineKey(line) return (line.label or "") .. "|" .. (line.text or "") .. "|" .. (line.emote or "") .. "|" .. (line.me or "") end
 function ns.RandomLine(r)
     local pool = ns.PoolFor(r)
     if #pool == 0 then return nil end
@@ -294,6 +297,12 @@ local function code(c, preview)
     elseif c == "g" then
         local sex = try(UnitSex, "player")
         return sex == 2 and "lad" or sex == 3 and "lass" or "friend"
+    elseif c == "p" or c == "e" or c == "m" then  -- his/her, he/she, him/her (for /e actions)
+        local sex = try(UnitSex, "player")
+        local set = sex == 2 and { p = "his", e = "he", m = "him" }
+            or sex == 3 and { p = "her", e = "she", m = "her" }
+            or { p = "their", e = "they", m = "them" }
+        return set[c]
     elseif c == "h" then
         local race = ns.Me()
         return HOME[race or ""] or "home"
@@ -308,6 +317,30 @@ end
 
 -- The wording of a line for this character: the most specific of its variants (race + class, then
 -- class, then race), else its text. Variant keys: "ROGUE", "Dwarf", "Dwarf ROGUE" (any case).
+local function bestOf(variants, fallback)
+    if type(variants) == "table" then
+        local race, class = ns.Me()
+        local want = {}
+        if race and class then want[#want + 1] = race .. " " .. class end
+        if class then want[#want + 1] = class end
+        if race then want[#want + 1] = race end
+        local have = {}
+        for k, v in pairs(variants) do have[string.lower(tostring(k))] = v end
+        for _, k in ipairs(want) do
+            local v = have[string.lower(k)]
+            if nonEmpty(v) then return v end
+        end
+    end
+    return fallback
+end
+
+-- The custom /e action of a line for this character (me / me_variants), filled in; nil if none.
+function ns.Action(line, preview)
+    local me = bestOf(line.me_variants, line.me)
+    if not nonEmpty(me) then return nil end
+    return ns.Fill(me, preview)
+end
+
 function ns.Text(line)
     if type(line.variants) == "table" then
         local race, class = ns.Me()
@@ -337,7 +370,8 @@ ns.VariantCount = variantCount
 -- { first, second } (the second is cut to 255 too, so it is never more than two).
 local CHAT_MAX = 255
 ns.CHAT_MAX = CHAT_MAX
-function ns.Split(text)
+function ns.Split(text, max)
+    local CHAT_MAX = max or CHAT_MAX
     text = text or ""
     if string.len(text) <= CHAT_MAX then return { text } end
     local cut
@@ -416,9 +450,16 @@ function ns.Fallback(why)
     for _, p in ipairs(left) do
         debug(string.format("%q on %s wasn't said (%s)", p.text, p.chan, why))
     end
-    ns.Log("to the chat box: " .. tostring(why))
-    ns.ToChatBox(left[1].text, left[1].chan)
-    if left[2] then queued = { text = left[2].text, chan = left[2].chan, after = left[1].text } end
+    ns.Log(string.format("not said on %s: %s", tostring(left[1].chan), tostring(why)))
+    -- Never pop the chat box on its own (#29): an open chat box swallows every key, which is
+    -- what jammed the keybinds until /reload. Only /fcw send chat asks for it.
+    if db and db.profile.send == "chat" then
+        ns.ToChatBox(left[1].text, left[1].chan)
+        if left[2] then queued = { text = left[2].text, chan = left[2].chan, after = left[1].text } end
+    elseif not told then
+        told = true
+        say("WoW didn't let a line out (" .. tostring(why) .. "). Nothing's stuck; /fcw log has the details.")
+    end
 end
 
 function ns.Echo(text)
@@ -469,8 +510,12 @@ function ns.Say(line)
     local parts = ns.Split(ns.Spoken(line))
     local chan = ns.Channel(line)
     queued, pending = nil, {}
+    -- The custom /e action follows the words (the speaking animation plays first), unless
+    -- me_before; /e needs no press (#29).
+    local action = ns.Action(line)
+    if action and line.me_before then sendOne(string.sub(action, 1, CHAT_MAX), "EMOTE") end
     if parts[1] ~= "" then
-        if db.profile.send == "chat" or (ns.via == "stick" and NEEDS_PRESS[chan]) then
+        if db.profile.send == "chat" then
             ns.ToChatBox(parts[1], chan)
             if parts[2] then queued = { text = parts[2], chan = chan, after = parts[1] } end
         else
@@ -480,6 +525,7 @@ function ns.Say(line)
             end
         end
     end
+    if action and not line.me_before then sendOne(string.sub(action, 1, CHAT_MAX), "EMOTE") end
     if line.emote and DoEmote then DoEmote(string.upper(line.emote)) end
 end
 
@@ -654,7 +700,7 @@ setFont(hint, HINT_SIZE, "GameFontDisableSmall")
 ns.HINT = "Right stick: point and let go   |   Click or tap to pick   |   Right-click: back   |   /fcw edit"
 -- WoW only lets an addon /say or /yell straight after a real press, and letting go of a
 -- stick isn't one. So in a line ring the stick aims and the wheel key (or a tap) says it.
-ns.HINT_LINES = "Right stick: aim   |   Let go of the wheel key, click or tap: say it   |   Right-click: back"
+ns.HINT_LINES = "Right stick: aim and let go   |   Click, tap or wheel key: say it   |   Right-click: back"
 hint:SetText(ns.HINT)
 ns.hint = hint
 
@@ -679,6 +725,10 @@ local keys = CreateFrame("Button", "ForgeChatWheelKeys", wheel)
 keys:RegisterForClicks("AnyUp", "AnyDown")
 local sawDown = false
 keys:SetScript("OnClick", function(_, action, down)
+    if action == "STICK" then
+        if down == false then ns.StickButtonUp() end
+        return
+    end
     if down then sawDown = true elseif sawDown and down == false then return end
     ns.Key(action)
 end)
@@ -726,6 +776,7 @@ local function label(item)
         end
     end
     if text == "" and item.emote then text = "/" .. string.lower(item.emote) end
+    if text == "" and nonEmpty(item.me) then text = "/e " .. item.me end
     if item.chan and string.upper(item.chan) == "YELL" then text = "|cffff6060Yell:|r " .. text end
     return text
 end
@@ -787,7 +838,8 @@ function ns.Render()
     elseif ring then
         local chan = ns.Channel(item)
         preview:SetText("|cffaaaaaa" .. (SLASH[chan] or chan) .. "|r" .. ns.Spoken(item, true)
-            .. (item.emote and ("  |cffaaaaaa/" .. string.lower(item.emote) .. "|r") or ""))
+            .. (item.emote and ("  |cffaaaaaa/" .. string.lower(item.emote) .. "|r") or "")
+            .. (ns.Action(item, true) and ("\n|cffaaaaaa/e " .. ns.Action(item, true) .. "|r") or ""))
     elseif item.talk then
         preview:SetText("Opens the chat box on " .. (SLASH[ns.Channel()] or "/s "))
     else
@@ -858,9 +910,11 @@ function ns.Stick(stick, x, y, len)
         ns.Point(x, y, 0)
         aimed = true
         if ring then ns.aimedLine = true end
+        ns.stickLen = len
     elseif aimed and len < LETGO then
         aimed = false
-        if ns.NeedsPress(sel) then return end  -- stays selected; letting go of the wheel key says it
+        ns.stickLen = len
+        if ns.NeedsPress(sel) then return end  -- the stick button's release (a real key-up) says it
         ns.via = "stick"
         local ok, err = pcall(ns.Pick, sel)
         ns.via = "click"
@@ -874,9 +928,46 @@ local function useStick(on)
     if wheel.EnableGamePadStick then pcall(wheel.EnableGamePadStick, wheel, on) end
 end
 
+-- How far the right stick is pushed right now, from the gamepad itself if the client can say.
+function ns.RightStickLen()
+    if C_GamePad and C_GamePad.GetActiveDeviceID and C_GamePad.GetDeviceMappedState then
+        local ok, state = pcall(function() return C_GamePad.GetDeviceMappedState(C_GamePad.GetActiveDeviceID()) end)
+        local st = ok and type(state) == "table" and type(state.sticks) == "table" and state.sticks[2]
+        if type(st) == "table" and type(st.len) == "number" then return st.len end
+    end
+    return ns.stickLen or 0
+end
+
+-- A right-stick direction button let go. Sliding round the rim lets go of one direction while
+-- the stick is still out, so only a real return to the middle counts.
+function ns.StickButtonUp()
+    if not (ns.IsOpen() and ring and ns.aimedLine and items()[sel]) then return end
+    if ns.RightStickLen() > PUSH then return end
+    if not ns.NeedsPress(sel) then return end  -- the stick's own let-go already picked it
+    ns.Log("stick button says slot " .. tostring(sel))
+    ns.via = "key"
+    ns.Pick(sel)
+    ns.via = "click"
+end
+
+-- While the wheel is open the stick's directions are buttons too; put the player's setting back after.
+local axisWas
+local function axisButtons(on)
+    if not (GetCVar and SetCVar) then return end
+    if on then
+        local ok, v = pcall(GetCVar, "GamePadStickAxisButtons")
+        if ok and v ~= nil then axisWas = v; pcall(SetCVar, "GamePadStickAxisButtons", "1") end
+    elseif axisWas ~= nil then
+        pcall(SetCVar, "GamePadStickAxisButtons", axisWas)
+        axisWas = nil
+    end
+end
+ns.AxisButtons = axisButtons
+
 wheel:SetScript("OnHide", function()  -- however it closes: a pick, Escape, /fcw
     unbindKeys()
     useStick(false)
+    axisButtons(false)
     ns.held, ns.aimedLine = false, false
     ns.Log("closed")
 end)
@@ -949,6 +1040,7 @@ function ns.Open()
     if GetCursorPosition then lastX, lastY = GetCursorPosition() end  -- opening isn't pointing
     bindKeys()
     useStick(true)
+    axisButtons(true)
     ns.aimedLine = false
     ns.Log("opened")
 end
@@ -1061,6 +1153,8 @@ end
 -- "/fcw add 1 Well met! /wave": a trailing /word is an emote, a leading ! yells.
 local function parseLine(text)
     local line = {}
+    local said, me = string.match(text, "^(.-)%s*/e%s+(.+)$")
+    if me then line.me = me; text = said end
     local body, emote = string.match(text, "^(.-)%s+/(%a+)$")
     if not emote then emote = string.match(text, "^/(%a+)$"); body = "" end
     if emote then text, line.emote = body, string.upper(emote) end
@@ -1069,7 +1163,7 @@ local function parseLine(text)
         text = string.gsub(string.sub(text, 2), "^%s+", "")
     end
     if text ~= "" then line.text = text end
-    return (line.text or line.emote) and line or nil
+    return (line.text or line.emote or line.me) and line or nil
 end
 
 local function list()
