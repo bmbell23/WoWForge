@@ -367,7 +367,8 @@ ns.VariantCount = variantCount
 -- { first, second } (the second is cut to 255 too, so it is never more than two).
 local CHAT_MAX = 255
 ns.CHAT_MAX = CHAT_MAX
-function ns.Split(text)
+function ns.Split(text, max)
+    local CHAT_MAX = max or CHAT_MAX
     text = text or ""
     if string.len(text) <= CHAT_MAX then return { text } end
     local cut
@@ -446,9 +447,16 @@ function ns.Fallback(why)
     for _, p in ipairs(left) do
         debug(string.format("%q on %s wasn't said (%s)", p.text, p.chan, why))
     end
-    ns.Log("to the chat box: " .. tostring(why))
-    ns.ToChatBox(left[1].text, left[1].chan)
-    if left[2] then queued = { text = left[2].text, chan = left[2].chan, after = left[1].text } end
+    ns.Log(string.format("not said on %s: %s", tostring(left[1].chan), tostring(why)))
+    -- Never pop the chat box on its own (#29): an open chat box swallows every key, which is
+    -- what jammed the keybinds until /reload. Only /fcw send chat asks for it.
+    if db and db.profile.send == "chat" then
+        ns.ToChatBox(left[1].text, left[1].chan)
+        if left[2] then queued = { text = left[2].text, chan = left[2].chan, after = left[1].text } end
+    elseif not told then
+        told = true
+        say("WoW didn't let a line out (" .. tostring(why) .. "). Nothing's stuck; /fcw log has the details.")
+    end
 end
 
 function ns.Echo(text)
@@ -503,8 +511,15 @@ function ns.Say(line)
     -- me_before; /e needs no press (#29).
     local action = ns.Action(line)
     if action and line.me_before then sendOne(string.sub(action, 1, CHAT_MAX), "EMOTE") end
-    if parts[1] ~= "" then
-        if db.profile.send == "chat" or (ns.via == "stick" and NEEDS_PRESS[chan]) then
+    if parts[1] ~= "" and ns.via == "stick" and NEEDS_PRESS[chan] and db.profile.send ~= "chat" then
+        -- A stick release isn't a key press, so WoW won't let it /s or /y (#17). It can /e,
+        -- so the line goes out as speech in an emote: 'Name says, "Well met!"' (#29).
+        local verb = chan == "YELL" and "yells" or "says"
+        local speech = ns.Split(ns.Spoken(line), CHAT_MAX - 16)
+        sendOne(verb .. ', "' .. speech[1] .. '"', "EMOTE")
+        if speech[2] then sendOne('adds, "' .. speech[2] .. '"', "EMOTE") end
+    elseif parts[1] ~= "" then
+        if db.profile.send == "chat" then
             ns.ToChatBox(parts[1], chan)
             if parts[2] then queued = { text = parts[2], chan = chan, after = parts[1] } end
         else
@@ -689,7 +704,7 @@ setFont(hint, HINT_SIZE, "GameFontDisableSmall")
 ns.HINT = "Right stick: point and let go   |   Click or tap to pick   |   Right-click: back   |   /fcw edit"
 -- WoW only lets an addon /say or /yell straight after a real press, and letting go of a
 -- stick isn't one. So in a line ring the stick aims and the wheel key (or a tap) says it.
-ns.HINT_LINES = "Right stick: aim   |   Let go of the wheel key, click or tap: say it   |   Right-click: back"
+ns.HINT_LINES = "Right stick: aim and let go   |   Click, tap or wheel key: say it aloud   |   Right-click: back"
 hint:SetText(ns.HINT)
 ns.hint = hint
 
@@ -897,7 +912,6 @@ function ns.Stick(stick, x, y, len)
         if ring then ns.aimedLine = true end
     elseif aimed and len < LETGO then
         aimed = false
-        if ns.NeedsPress(sel) then return end  -- stays selected; letting go of the wheel key says it
         ns.via = "stick"
         local ok, err = pcall(ns.Pick, sel)
         ns.via = "click"

@@ -428,9 +428,27 @@ def test_a_dropped_line_lands_in_the_chat_box():
     fcw(g)
     click(ns.slots[1]); click(ns.slots[4])
     assert len(g.opened) == 0          # it tried to say it first
+    fcw(g, "send chat")                # explicit chat mode: a dropped line may use the chat box
     g.runtimers()                      # no echo within 1.5s
     assert g.opened[1] == "/s " + FRIENDLY
     assert any("press Enter" in line for line in g.printed.values())
+
+
+def test_a_dropped_line_never_opens_the_chat_box_by_default():
+    """#29: an open chat box swallows every key, so only /fcw send chat may open it."""
+    lua, g, ns = load()
+    g.echo = False
+    fcw(g)
+    click(ns.slots[1]); click(ns.slots[4])
+    g.runtimers()                      # no echo within 1.5s
+    assert len(g.opened) == 0
+    assert any("didn't let a line out" in line for line in g.printed.values())
+    told = sum("didn't let a line out" in line for line in g.printed.values())
+    fcw(g)
+    click(ns.slots[1]); click(ns.slots[4])
+    g.fire("ADDON_ACTION_BLOCKED", "ForgeChatWheel", "SendChatMessage()")
+    assert len(g.opened) == 0
+    assert sum("didn't let a line out" in line for line in g.printed.values()) == told == 1  # once per session
 
 
 def test_an_echoed_line_doesnt_open_the_chat_box():
@@ -447,6 +465,7 @@ def test_blocked_action_falls_back_straight_away():
     g.group.party = True
     fcw(g)
     click(ns.slots[1]); click(ns.slots[4])
+    fcw(g, "send chat")                # chat mode: the fallback hands the line to the chat box
     g.fire("ADDON_ACTION_BLOCKED", "ForgeChatWheel", "SendChatMessage()")
     assert g.opened[1] == "/p " + FRIENDLY
     g.runtimers()
@@ -515,10 +534,9 @@ def test_stick_point_and_let_go_picks():
     stick(g, 0.0, 0.0)          # let go: opens Thanks
     assert ns.center.label.text == "Thanks"
     stick(g, 1.0, 1.0)          # up and right: slot 2 of 8, the first favourite (slot 1 is Random)
-    stick(g, 0.0, 0.0)          # a /s line: the stick only aims it (1.4.1)
-    assert ns.wheel.shown and len(g.opened) == 0
-    fcw(g, "toggle")            # the wheel key says it
-    assert last_sent(g).text.startswith("Thank you") and not ns.wheel.shown
+    stick(g, 0.0, 0.0)          # a /s line: the stick picks it, as an emote (#29)
+    assert not ns.wheel.shown and len(g.opened) == 0
+    assert g.sent[1].chan == "EMOTE" and g.sent[1].text.startswith('says, "Thank you')
 
 
 def test_letting_go_without_pointing_does_nothing():
@@ -712,6 +730,7 @@ def test_random_falls_back_to_the_chat_box_like_any_line():
     g.echo = False
     fcw(g)
     click(ns.slots[1]); click(ns.slots[1])
+    fcw(g, "send chat")
     g.runtimers()
     assert g.opened[1].startswith("/s ") and len(g.opened) == 1
 
@@ -1217,6 +1236,7 @@ def test_if_the_first_half_falls_to_the_chat_box_the_second_follows_it_there():
     g.echo = False
     fcw(g)
     click(ns.slots[1]); click(ns.slots[2])
+    fcw(g, "send chat")
     g.runtimers()                                                       # no echo: WoW dropped them
     assert len(g.opened) == 1 and g.opened[1].startswith("/s First sentence")
     first = g.opened[1][3:]
@@ -1242,6 +1262,7 @@ def test_a_blocked_first_half_hands_both_to_the_chat_box_in_order():
     g.echo = False
     fcw(g)
     click(ns.slots[1]); click(ns.slots[2])
+    fcw(g, "send chat")
     g.fire("ADDON_ACTION_BLOCKED", "ForgeChatWheel", "SendChatMessage()")
     assert len(g.opened) == 1 and g.opened[1].startswith("/s First")
     g.runtimers()
@@ -1345,7 +1366,7 @@ def test_built_in_lines_are_in_character_length():
 
 def test_the_toc_version_is_1_4_0_and_help_documents_the_placeholders():
     toc = (ROOT / "ForgeChatWheel" / "ForgeChatWheel.toc").read_text()
-    assert "## Version: 1.6.1" in toc
+    assert "## Version: 1.7.0" in toc
     lua, g, ns = load()
     fcw(g, "help")
     out = "\n".join(str(v) for v in g.printed.values())
@@ -1356,14 +1377,23 @@ def test_the_toc_version_is_1_4_0_and_help_documents_the_placeholders():
         assert code in header, code
 
 
-def test_stick_aims_a_say_line_and_the_wheel_key_says_it():
-    """1.4: stick picks of /s lines kept opening the chat box. Now the stick aims, the key says."""
+def test_stick_release_says_a_say_line_as_an_emote():
+    """A stick release isn't a hardware event, so a /s line goes out as 'says, "..."' on EMOTE (#29)."""
     lua, g, ns = load()
     fcw(g)
     ns.Stick("Right", 0.0, 1.0, 1.0); ns.Stick("Right", 0.0, 0.0, 0.0)   # into the first ring
-    ns.Stick("Right", 0.0, 1.0, 1.0); ns.Stick("Right", 0.0, 0.0, 0.0)   # aim Random, let go
-    assert ns.wheel.shown and len(g.sent) == 0 and len(g.opened) == 0
     assert "wheel key" in ns.hint.text
+    ns.Stick("Right", 0.0, 1.0, 1.0); ns.Stick("Right", 0.0, 0.0, 0.0)   # aim Random, let go
+    assert not ns.wheel.shown and len(g.opened) == 0
+    assert len(g.sent) >= 1 and g.sent[1].chan == "EMOTE" and g.sent[1].text.startswith('says, "')
+
+
+def test_the_wheel_key_still_says_a_say_line_aloud():
+    lua, g, ns = load()
+    fcw(g)
+    ns.Stick("Right", 0.0, 1.0, 1.0); ns.Stick("Right", 0.0, 0.0, 0.0)   # into the first ring
+    assert ns.wheel.shown
+    g.ForgeChatWheelKeys.scripts.OnClick(g.ForgeChatWheelKeys, "NEXT")    # move the selection
     fcw(g, "toggle")                                                       # the wheel key
     assert len(g.sent) >= 1 and last_sent(g).chan == "SAY" and len(g.opened) == 0
     assert not ns.wheel.shown
@@ -1397,7 +1427,9 @@ def _hold_aim(ns, g):
 
 def test_letting_go_of_the_wheel_key_says_the_aimed_line():
     lua, g, ns = load()
-    _hold_aim(ns, g)
+    fcw(g, "toggle")                                                       # key down: open, held
+    ns.Stick("Right", 0.0, 1.0, 1.0); ns.Stick("Right", 0.0, 0.0, 0.0)   # into the first ring
+    ns.Stick("Right", 0.0, 1.0, 1.0)                                       # aim Random, no let-go
     assert ns.wheel.shown and len(g.sent) == 0
     fcw(g, "release")                                                      # key up
     assert len(g.sent) >= 1 and last_sent(g).chan == "SAY" and len(g.opened) == 0
