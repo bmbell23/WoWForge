@@ -2,7 +2,7 @@
 ## Title: |cff3fa0ffForge|rChatWheel
 ## Notes: A wheel of greetings, farewells, rallies and callouts. Open it with a keybind or /fcw, pick a line, and it's said on the right channel.
 ## Author: Wren (WoWForge)
-## Version: 1.5.0
+## Version: 1.6.0
 ## SavedVariables: ForgeChatWheelDB
 ## SavedVariablesPerCharacter: ForgeChatWheelCharDB
 

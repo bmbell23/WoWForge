@@ -191,7 +191,7 @@ end
 
 -- A random line of the ring's pool, never the one drawn last (when there's another to draw).
 local lastRandom
-local function lineKey(line) return (line.label or "") .. "|" .. (line.text or "") .. "|" .. (line.emote or "") end
+local function lineKey(line) return (line.label or "") .. "|" .. (line.text or "") .. "|" .. (line.emote or "") .. "|" .. (line.me or "") end
 function ns.RandomLine(r)
     local pool = ns.PoolFor(r)
     if #pool == 0 then return nil end
@@ -294,6 +294,12 @@ local function code(c, preview)
     elseif c == "g" then
         local sex = try(UnitSex, "player")
         return sex == 2 and "lad" or sex == 3 and "lass" or "friend"
+    elseif c == "p" or c == "e" or c == "m" then  -- his/her, he/she, him/her (for /e actions)
+        local sex = try(UnitSex, "player")
+        local set = sex == 2 and { p = "his", e = "he", m = "him" }
+            or sex == 3 and { p = "her", e = "she", m = "her" }
+            or { p = "their", e = "they", m = "them" }
+        return set[c]
     elseif c == "h" then
         local race = ns.Me()
         return HOME[race or ""] or "home"
@@ -308,6 +314,30 @@ end
 
 -- The wording of a line for this character: the most specific of its variants (race + class, then
 -- class, then race), else its text. Variant keys: "ROGUE", "Dwarf", "Dwarf ROGUE" (any case).
+local function bestOf(variants, fallback)
+    if type(variants) == "table" then
+        local race, class = ns.Me()
+        local want = {}
+        if race and class then want[#want + 1] = race .. " " .. class end
+        if class then want[#want + 1] = class end
+        if race then want[#want + 1] = race end
+        local have = {}
+        for k, v in pairs(variants) do have[string.lower(tostring(k))] = v end
+        for _, k in ipairs(want) do
+            local v = have[string.lower(k)]
+            if nonEmpty(v) then return v end
+        end
+    end
+    return fallback
+end
+
+-- The custom /e action of a line for this character (me / me_variants), filled in; nil if none.
+function ns.Action(line, preview)
+    local me = bestOf(line.me_variants, line.me)
+    if not nonEmpty(me) then return nil end
+    return ns.Fill(me, preview)
+end
+
 function ns.Text(line)
     if type(line.variants) == "table" then
         local race, class = ns.Me()
@@ -469,6 +499,9 @@ function ns.Say(line)
     local parts = ns.Split(ns.Spoken(line))
     local chan = ns.Channel(line)
     queued, pending = nil, {}
+    -- The custom /e action goes first ("flips a coin... ") unless me_after; /e needs no press.
+    local action = ns.Action(line)
+    if action and not line.me_after then sendOne(string.sub(action, 1, CHAT_MAX), "EMOTE") end
     if parts[1] ~= "" then
         if db.profile.send == "chat" or (ns.via == "stick" and NEEDS_PRESS[chan]) then
             ns.ToChatBox(parts[1], chan)
@@ -480,6 +513,7 @@ function ns.Say(line)
             end
         end
     end
+    if action and line.me_after then sendOne(string.sub(action, 1, CHAT_MAX), "EMOTE") end
     if line.emote and DoEmote then DoEmote(string.upper(line.emote)) end
 end
 
@@ -726,6 +760,7 @@ local function label(item)
         end
     end
     if text == "" and item.emote then text = "/" .. string.lower(item.emote) end
+    if text == "" and nonEmpty(item.me) then text = "/e " .. item.me end
     if item.chan and string.upper(item.chan) == "YELL" then text = "|cffff6060Yell:|r " .. text end
     return text
 end
@@ -787,7 +822,8 @@ function ns.Render()
     elseif ring then
         local chan = ns.Channel(item)
         preview:SetText("|cffaaaaaa" .. (SLASH[chan] or chan) .. "|r" .. ns.Spoken(item, true)
-            .. (item.emote and ("  |cffaaaaaa/" .. string.lower(item.emote) .. "|r") or ""))
+            .. (item.emote and ("  |cffaaaaaa/" .. string.lower(item.emote) .. "|r") or "")
+            .. (ns.Action(item, true) and ("\n|cffaaaaaa/e " .. ns.Action(item, true) .. "|r") or ""))
     elseif item.talk then
         preview:SetText("Opens the chat box on " .. (SLASH[ns.Channel()] or "/s "))
     else
@@ -1061,6 +1097,8 @@ end
 -- "/fcw add 1 Well met! /wave": a trailing /word is an emote, a leading ! yells.
 local function parseLine(text)
     local line = {}
+    local said, me = string.match(text, "^(.-)%s*/e%s+(.+)$")
+    if me then line.me = me; text = said end
     local body, emote = string.match(text, "^(.-)%s+/(%a+)$")
     if not emote then emote = string.match(text, "^/(%a+)$"); body = "" end
     if emote then text, line.emote = body, string.upper(emote) end
@@ -1069,7 +1107,7 @@ local function parseLine(text)
         text = string.gsub(string.sub(text, 2), "^%s+", "")
     end
     if text ~= "" then line.text = text end
-    return (line.text or line.emote) and line or nil
+    return (line.text or line.emote or line.me) and line or nil
 end
 
 local function list()

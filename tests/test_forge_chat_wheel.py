@@ -1341,7 +1341,7 @@ def test_built_in_lines_are_in_character_length():
 
 def test_the_toc_version_is_1_4_0_and_help_documents_the_placeholders():
     toc = (ROOT / "ForgeChatWheel" / "ForgeChatWheel.toc").read_text()
-    assert "## Version: 1.5.0" in toc
+    assert "## Version: 1.6.0" in toc
     lua, g, ns = load()
     fcw(g, "help")
     out = "\n".join(str(v) for v in g.printed.values())
@@ -1475,3 +1475,61 @@ def test_the_flight_log_records_and_is_capped():
     assert len(g.ForgeChatWheelDB.log) == 300
     fcw(g, "log")
     assert any("log lines" in l for l in g.printed.values())
+
+
+# ---- #29: custom /e actions and pronouns
+
+def test_a_custom_action_goes_out_on_emote_before_the_line():
+    lua, g, ns = load()
+    lua.execute("UnitSex = function() return 2 end")
+    ns.Say(lua.eval('{ text = "Shame about the bandits.", me = "flips a coin in %p hand, slyly." }'))
+    assert g.sent[1].chan == "EMOTE" and g.sent[1].text == "flips a coin in his hand, slyly."
+    assert g.sent[2].chan == "SAY" and g.sent[2].text == "Shame about the bandits."
+
+
+def test_me_after_sends_the_action_last():
+    lua, g, ns = load()
+    ns.Say(lua.eval('{ text = "Farewell.", me = "turns away.", me_after = true }'))
+    assert g.sent[1].text == "Farewell." and g.sent[2].chan == "EMOTE"
+
+
+@pytest.mark.parametrize("sex,want", [(2, "he grins at him, his"), (3, "she grins at her, her"),
+                                      (1, "they grins at them, their")])
+def test_pronouns(sex, want):
+    lua, g, ns = load()
+    lua.execute("UnitSex = function() return %d end" % sex)
+    assert ns.Fill("%e grins at %m, %p") == want
+
+
+def test_me_variants_pick_the_class():
+    lua, g, ns = load()
+    line = lua.eval('{ text = "Hi", me = "waves.", me_variants = { ROGUE = "twirls a dagger." } }')
+    ns.Me = lua.eval('function() return "Human", "ROGUE" end')
+    assert ns.Action(line) == "twirls a dagger."
+    ns.Me = lua.eval('function() return "Human", "PALADIN" end')
+    assert ns.Action(line) == "waves."
+
+
+def test_an_action_on_a_stick_pick_needs_no_press():
+    lua, g, ns = load()
+    lua.execute("IsInGroup = function(c) return c == nil end")
+    ns.via = "stick"
+    ns.Say(lua.eval('{ text = "Ready?", me = "checks %p straps." }'))
+    assert g.sent[1].chan == "EMOTE" and g.sent[2].chan == "PARTY"
+
+
+def test_add_takes_a_trailing_custom_action():
+    lua, g, ns = load()
+    fcw(g, "add 1 Oi, %t! /e cracks %p knuckles.")
+    line = [l for l in ns.Rings()[1].lines.values()][-1]
+    assert line.text == "Oi, %t!" and line.me == "cracks %p knuckles."
+
+
+def test_nearly_every_built_in_line_has_an_emote_or_action():
+    lua, g, ns = load()
+    total = acted = 0
+    for ring in ns.LINES.values():
+        for line in (ring.lines.values() if ring.lines else []):
+            total += 1
+            acted += 1 if (line.emote or line.me) else 0
+    assert total > 100 and acted / total >= 0.9
