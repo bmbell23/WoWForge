@@ -437,3 +437,33 @@ def test_junk_and_quest_items_marked_like_blizzards_bags():
     assert "QuestBang" in g.ForgeBagsFrameBag0Item4IconQuestTexture.texture
     assert "QuestBorder" in g.ForgeBagsFrameBag0Item5IconQuestTexture.texture
     assert not g.ForgeBagsFrameBag0Item1IconQuestTexture.shown
+
+
+ALTS = """
+function UnitName() return "Thorgrim" end
+function GetRealmName() return "Forever" end
+function UnitClass() return "Warrior", "WARRIOR" end
+RAID_CLASS_COLORS = { WARRIOR = { colorStr = "ffc69b6d" }, MAGE = { colorStr = "ff3fc7eb" } }
+function time() return 1000 end
+"""
+
+
+def test_every_character_holding_an_item_is_listed():
+    saved = """{ chars = {
+      ["Lanora-Forever"] = { name = "Lanora", class = "MAGE", bags = { [2589] = 12 }, bank = { [2589] = 40 } },
+      ["Rixie-Forever"] = { name = "Rixie", class = "ROGUE", bags = { [2589] = 3 } },
+      ["Bram-Forever"] = { name = "Bram", class = "PALADIN", bags = { [929] = 1 } },
+    } }"""
+    lua, g, ns = load_addon("ForgeBags", extra=BAG_API + ALTS + 'bags[0][3] = { 1, 7, 1, "|Hitem:2589|h[Linen Cloth]|h" }',
+                            saved={"ForgeBagsDB": saved})
+    lines = [tuple(l.values()) for l in ns.AltLines(2589).values()]
+    assert lines[0] == ("|cff3fc7ebLanora|r", "52 (bags 12, bank 40)")
+    assert ("|cffc69b6dThorgrim|r", "7") in lines  # this character, counted at login
+    assert ("Rixie", "3") in lines  # no class colour known: plain name
+    assert lines[-1] == ("Total", "62")
+    assert len(lines) == 4  # Bram has none: not listed
+
+
+def test_hearthstone_is_not_listed():
+    lua, g, ns = load_addon("ForgeBags", extra=BAG_API + ALTS + 'bags[0][3] = { 1, 1, 1, "|Hitem:6948|h[Hearthstone]|h" }')
+    assert len(ns.AltLines(6948)) == 0

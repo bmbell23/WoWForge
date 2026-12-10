@@ -444,7 +444,8 @@ events:RegisterEvent("ADDON_LOADED")
 UI.RegisterEvents(events, {
     "BAG_UPDATE", "BAG_UPDATE_DELAYED", "ITEM_LOCK_CHANGED", "BAG_UPDATE_COOLDOWN",
     "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_LOGIN", "UPDATE_BINDINGS",
-    "BAG_CONTAINER_UPDATE", "PLAYER_EQUIPMENT_CHANGED", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN",
+    "BAG_CONTAINER_UPDATE", "PLAYER_EQUIPMENT_CHANGED",
+    "BANKFRAME_OPENED", "PLAYERBANKSLOTS_CHANGED", "PLAYER_LOGOUT", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN",
 })
 events:SetScript("OnEvent", function(_, event, arg1, arg2)
     if event == "ADDON_LOADED" then
@@ -468,11 +469,17 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         if ns.PadAfterCombat then ns.PadAfterCombat() end
         if ns.PadBindKeys then ns.PadBindKeys() end
         if frame and frame:IsShown() then ns.Update() else ns.PadSizes() end  -- re-sort after the fight
+    elseif event == "BANKFRAME_OPENED" or event == "PLAYERBANKSLOTS_CHANGED" then
+        if ns.SnapshotAlts then ns.SnapshotAlts("bank") end
+    elseif event == "PLAYER_LOGOUT" then
+        if ns.SnapshotAlts then ns.SnapshotAlts("bags") end
     elseif event == "PLAYER_LOGIN" or event == "UPDATE_BINDINGS" then
+        if event == "PLAYER_LOGIN" and ns.SnapshotAlts then ns.SnapshotAlts("bags") end
         if ns.PadBindKeys then ns.PadBindKeys() end
         ns.PadSizes()
     elseif frame then
         -- Contents, locks or cooldowns changed: repaint if we're open, else on the next open.
+        if event == "BAG_UPDATE_DELAYED" and ns.SnapshotAlts then ns.SnapshotAlts("bags") end
         if frame:IsShown() then ns.Update() else dirty = true; ns.PadSizes() end
     end
 end)
