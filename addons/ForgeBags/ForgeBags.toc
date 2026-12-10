@@ -2,7 +2,7 @@
 ## Title: |cff3fa0ffForge|rBags
 ## Notes: All your bags as one big bag, with your bag slots on top to swap bags. Opens and works in combat; the d-pad walks the slots.
 ## Author: Wren (WoWForge)
-## Version: 0.3.0
+## Version: 0.4.0
 ## SavedVariables: ForgeBagsDB
 ## SavedVariablesPerCharacter: ForgeBagsCharDB
 

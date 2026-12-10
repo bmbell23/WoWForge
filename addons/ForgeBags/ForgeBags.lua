@@ -14,11 +14,26 @@ local DEFAULTS = {
 
 BINDING_NAME_FORGEBAGS_TOGGLE = "ForgeBags: open / close your bags"
 
-local BAGS = { 0, 1, 2, 3, 4 }  -- the backpack and the four bag slots
+local BAGS = { 0, 1, 2, 3, 4, 5 }  -- the backpack, four bag slots, and the reagent bag (5) where the client has one
 local MAX_SLOTS = 36            -- the biggest bag any client has
 local SIZE, GAP, PAD, LABEL = 37, 4, 14, 16
 local TEMPLATE = "ContainerFrameItemButtonTemplate"
 local EXTRAS = { "ExtendedSlot", "BagIndicator", "BattlepayItemTexture", "NewItemTexture", "UpgradeIcon", "JunkIcon" }
+-- Specialty bags get a faint tint on their slots (constants, not settings: README rule 6).
+-- Keys are bag-family bits from GetContainerNumFreeSlots; "reagent" is the reagent bag slot.
+local TINTS = {
+    reagent = { 0.55, 0.85, 0.80 },  -- soft teal
+    [32]    = { 0.60, 0.90, 0.55 },  -- herbs: sage
+    [64]    = { 0.80, 0.65, 1.00 },  -- enchanting: lavender
+    [4]     = { 0.85, 0.55, 0.85 },  -- soul shards: plum
+    [1]     = { 0.95, 0.80, 0.55 },  -- quiver: leather
+    [2]     = { 0.95, 0.80, 0.55 },  -- ammo pouch: leather
+    [8]     = { 0.90, 0.70, 0.50 },  -- leatherworking: tan
+    [128]   = { 0.95, 0.85, 0.55 },  -- engineering: brass
+    [1024]  = { 0.70, 0.80, 0.95 },  -- mining: slate blue
+    [512]   = { 0.70, 0.95, 0.95 },  -- gems: ice
+    [16]    = { 0.95, 0.90, 0.70 },  -- inscription: parchment
+}
 local EMPTY_ART = "Interface\\PaperDoll\\UI-Backpack-EmptySlot"
 
 local db, frame, title, footer
@@ -173,6 +188,28 @@ local function iconOf(b)
     return rawget(b, "icon") or _G[b:GetName() .. "IconTexture"]
 end
 
+-- The tint for a bag's slots, or nil for an ordinary bag.
+function ns.Tint(bag)
+    if bag == 5 then return TINTS.reagent end
+    if bag == 0 then return nil end
+    local f = api("GetContainerNumFreeSlots")
+    local family = f and select(2, f(bag))
+    if type(family) ~= "number" or family == 0 then return nil end
+    for bit, tint in pairs(TINTS) do
+        if type(bit) == "number" and family % (bit * 2) >= bit then return tint end
+    end
+end
+
+-- Highlight one bag's items (the others dim); nil lights them all.
+local litBag
+function ns.HighlightBag(bag)
+    litBag = bag
+    for _, bg in ipairs(BAGS) do
+        local a = (bag == nil or bag == bg) and 1 or 0.3
+        for slot = 1, MAX_SLOTS do buttons[bg][slot]:SetAlpha(a) end
+    end
+end
+
 local function paint(b, bag, slot)
     local tex, count, locked, quality, link = ns.Item(bag, slot)
     local icon = iconOf(b)
@@ -190,6 +227,14 @@ local function paint(b, bag, slot)
         local r = rawget(b, key)
         if r and r.Hide then r:Hide() end
     end
+    local tint = ns.Tint(bag)
+    local r, g, bl = 1, 1, 1
+    if tint then r, g, bl = tint[1], tint[2], tint[3] end
+    if icon and icon.SetVertexColor then
+        if tex then icon:SetVertexColor(1, 1, 1) else icon:SetVertexColor(r, g, bl) end
+    end
+    local border = rawget(b, "NormalTexture") or (b.GetNormalTexture and b:GetNormalTexture())
+    if border and border.SetVertexColor then border:SetVertexColor(r, g, bl) end
     return tex ~= nil
 end
 
@@ -231,6 +276,7 @@ end
 -- Bag sizes for the gamepad driver even while closed, so a first open in combat can navigate.
 function ns.PadSizes()
     if not ns.PadLayout then return end
+    if ns.UpdateBagBar and frame and not (InCombatLockdown and InCombatLockdown()) then ns.UpdateBagBar() end
     local sizes = {}
     for _, bag in ipairs(BAGS) do sizes[bag] = math.min(ns.NumSlots(bag), MAX_SLOTS) end
     ns.PadLayout(sizes, math.max(4, math.min(MAX_SLOTS, tonumber(db and db.profile.columns) or 12)))

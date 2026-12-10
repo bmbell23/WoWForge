@@ -15,7 +15,23 @@ bags = {
   [2] = { size = 0 },
   [3] = { size = 0 },
   [4] = { size = 0 },
+  [5] = { size = 0 },
 }
+families = { [1] = 0 }
+function GetContainerNumFreeSlots(bag) return 0, families[bag] or 0 end
+function ContainerIDToInventoryID(bag) if bag >= 1 and bag <= 5 then return 30 + bag end end
+equipped = { [31] = 133639 }
+function GetInventoryItemTexture(_, id) return equipped[id] end
+function GetItemInfoInstant(link) if link and link:find("Bag") then return 1, "Container", "Bag", "INVTYPE_BAG" end end
+cursor = false
+function CursorHasItem() return cursor end
+calls = {}
+function PutItemInBag(id) calls[#calls + 1] = "put " .. id end
+function PickupBagFromSlot(id) calls[#calls + 1] = "pick " .. id end
+function PickupContainerItem(b, s) calls[#calls + 1] = "item " .. b .. "/" .. s end
+local F = getmetatable(UIParent)
+function F:SetVertexColor(r, g, b) self.vertex = { r, g, b } end
+function F:GetNormalTexture() local t = rawget(self, "nt") or newframe(); rawset(self, "nt", t); return t end
 templates, kinds = {}, {}
 local Frame = getmetatable(UIParent)
 function Frame:SetID(id) rawset(self, "id", id) end
@@ -83,7 +99,7 @@ def button(g, bag, slot):
 
 def test_every_button_is_made_at_load_from_blizzards_template():
     lua, g, ns = load()
-    assert ns.status.made == 5 * 36  # every bag at its biggest: nothing is created mid-fight
+    assert ns.status.made == 6 * 36  # every bag at its biggest: nothing is created mid-fight
     assert ns.status.template == "ContainerFrameItemButtonTemplate"
     assert not g.ForgeBagsFrame.shown  # closed until asked
 
@@ -98,7 +114,7 @@ def test_mainline_client_gets_item_buttons():
 def test_older_client_falls_back_to_plain_buttons():
     lua, g, ns = load("no_itembutton = true")
     assert ns.status.kind == "Button"
-    assert ns.status.made == 180 and ns.status.template == "ContainerFrameItemButtonTemplate"
+    assert ns.status.made == 216 and ns.status.template == "ContainerFrameItemButtonTemplate"
 
 
 def test_one_big_bag_with_the_free_space():
@@ -125,23 +141,73 @@ def test_rows_wrap_at_the_column_setting():
     assert p9[4] == p1[4] and p9[5] < p1[5]  # slot 9 starts the second line
 
 
-def test_bag_bar_equips_and_takes_off_bags():
-    lua, g, ns = load("""
-      function ContainerIDToInventoryID(bag) return 30 + bag end
-      function GetInventoryItemTexture(_, id) if id == 31 then return 133639 end end
-      cursor = false
-      function CursorHasItem() return cursor end
-      calls = {}
-      function PutItemInBag(id) calls[#calls + 1] = "put " .. id end
-      function PickupBagFromSlot(id) calls[#calls + 1] = "pick " .. id end
-    """)
+def test_bag_bar_equips_and_takes_off_bags_by_mouse():
+    lua, g, ns = load()
     fbag(g)
     assert g.ForgeBagsFrameBagSlot1.fbIcon.texture == 133639
     assert "Slot-Bag" in g.ForgeBagsFrameBagSlot2.fbIcon.texture  # empty bag slot art
+    assert g.ForgeBagsFrameBagSlot0.shown and g.ForgeBagsFrameBagSlot5.shown  # backpack, reagent slot
     lua.execute("ForgeBagsFrameBagSlot1.scripts.OnDragStart(ForgeBagsFrameBagSlot1)")
     g.cursor = True
     lua.execute("ForgeBagsFrameBagSlot2.scripts.OnReceiveDrag(ForgeBagsFrameBagSlot2)")
     assert list(g.calls.values()) == ["pick 31", "put 32"]
+
+
+def test_hovering_a_bag_lights_its_items():
+    lua, g, ns = load()
+    fbag(g)
+    lua.execute("ForgeBagsFrameBagSlot1.scripts.OnEnter(ForgeBagsFrameBagSlot1)")
+    assert button(g, 1, 1).alpha == 1 and button(g, 0, 1).alpha < 0.5
+    lua.execute("ForgeBagsFrameBagSlot1.scripts.OnLeave(ForgeBagsFrameBagSlot1)")
+    assert button(g, 0, 1).alpha == 1
+
+
+def test_specialty_and_reagent_bags_are_tinted_softly():
+    lua, g, ns = load("families[1] = 32; bags[5].size = 4")  # bag 1 is a herb bag
+    fbag(g)
+    herb = button(g, 1, 1).nt.vertex
+    reagent = button(g, 5, 1).nt.vertex
+    plain = button(g, 0, 1).nt.vertex
+    assert list(plain.values()) == [1, 1, 1]
+    assert list(herb.values()) != [1, 1, 1] and list(reagent.values()) != list(herb.values())
+    assert all(v >= 0.5 for v in list(herb.values()) + list(reagent.values()))  # subtle, not loud
+
+
+def test_pad_reaches_the_bag_bar_and_takes_a_bag_off():
+    lua, g, ns = load()
+    press(g, "TOGGLE")
+    press(g, "UP")  # from the grid's top row onto the bar
+    assert g.bindings["PAD1"] == "ForgeBagsNav:MENU"
+    assert ns.barFocus == 0  # the backpack first
+    press(g, "RIGHT")
+    assert ns.barFocus == 1 and button(g, 0, 1).alpha < 0.5  # bag 1's items lit
+    press(g, "MENU")  # A
+    assert g.bindings["PAD1"] == "ForgeBagsNav:PICK"
+    assert g.ForgeBagsFrameMenu.shown
+    press(g, "PICK")  # "Take off" is first
+    assert not g.ForgeBagsFrameMenu.shown
+    assert list(g.calls.values()) == ["pick 31", "item 0/3"]  # into the first empty backpack slot
+    press(g, "DOWN")
+    assert focus(g).startswith("ForgeBagsFrameBag0Item2:")  # back to the grid under bag 1's place
+
+
+def test_pad_menu_equips_a_bag_and_b_backs_out():
+    lua, g, ns = load('bags[0][4] = { 133640, 1, 1, "|Hitem:4|h[Small Bag]|h" }')
+    press(g, "TOGGLE")
+    press(g, "UP"); press(g, "RIGHT"); press(g, "RIGHT")  # bag slot 2: empty
+    press(g, "MENU")
+    press(g, "CLOSE")  # B closes the menu, not the bags
+    assert not g.ForgeBagsFrameMenu.shown and g.ForgeBagsFrame.shown
+    press(g, "MENU")
+    press(g, "PICK")  # "Equip [Small Bag]"
+    assert list(g.calls.values()) == ["item 0/4", "put 32"]
+
+
+def test_no_bag_changes_offered_in_combat():
+    lua, g, ns = load()
+    g.incombat = True
+    opts = ns.BagOptions(1)
+    assert "combat" in opts[1][1] and opts[1][2] is None
 
 
 def test_opens_and_updates_in_combat():
@@ -154,7 +220,7 @@ def test_opens_and_updates_in_combat():
     lua.execute('bags[1][3] = { 1, 1, 1, "|Hitem:2|h[x]|h" }')
     g.fire("BAG_UPDATE", 1)
     assert button(g, 1, 16).shown
-    assert ns.status.made == 180  # still nothing new created
+    assert ns.status.made == 216  # still nothing new created
     log = list(g.ForgeBagsDB.log.values())
     assert any("[combat] opened in combat" in line for line in log)
 

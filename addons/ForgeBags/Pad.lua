@@ -6,10 +6,16 @@
 -- The d-pad, A and B are borrowed only while the bags are open and handed back when they close.
 local ADDON, ns = ...
 
--- Restricted code: no functions, no math library. Persistent state: OPEN, IDX (place in the grid), BAG, SLOT.
+-- Restricted code: no functions, no math library. Persistent state: OPEN, IDX (place in the grid), BAG, SLOT,
+-- BARIDX (on the bag bar, else nil), MENU/MENUIDX (a bag's options open).
 local NAV = [[
-    if button == "TOGGLE" or button == "CLOSE" then
+    if button == "CLOSE" and MENU then
+        MENU = false
+        self:CallMethod("MenuClose")
+        button = "STAY"
+    elseif button == "TOGGLE" or button == "CLOSE" then
         OPEN = (button == "TOGGLE") and not OPEN
+        MENU = false
         self:ClearBindings()
         if OPEN then
             local me = self:GetName()
@@ -24,11 +30,52 @@ local NAV = [[
     if not OPEN then return end
     -- Read after opening: the first open lays the window out, which is what sets these.
     local sizes, cols = newtable(), self:GetAttribute("cols") or 12
-    for b = 0, 4 do sizes[b] = self:GetAttribute("size" .. b) or 0 end
+    local total, nbar = 0, self:GetAttribute("barcount") or 0
+    for b = 0, 5 do
+        sizes[b] = self:GetAttribute("size" .. b) or 0
+        total = total + sizes[b]
+    end
+    -- The options menu on a bag: up/down choose, A picks, B backs out (handled above).
+    if MENU then
+        local count = self:GetAttribute("menucount") or 1
+        if button == "UP" and MENUIDX > 1 then MENUIDX = MENUIDX - 1
+        elseif button == "DOWN" and MENUIDX < count then MENUIDX = MENUIDX + 1
+        elseif button == "PICK" then
+            MENU = false
+            self:CallMethod("MenuPick", MENUIDX)
+        end
+        if MENU then
+            self:SetBindingClick(true, "PAD1", self:GetName(), "PICK")
+            self:CallMethod("MenuShow", BARIDX, MENUIDX)
+            return
+        end
+        button = "STAY"
+    end
+    if button == "MENU" and BARIDX then
+        MENU, MENUIDX = true, 1
+        self:SetBindingClick(true, "PAD1", self:GetName(), "PICK")
+        self:CallMethod("MenuShow", BARIDX, MENUIDX)
+        return
+    end
+    -- The bag bar: up from the grid's top row; down goes back.
+    if BARIDX then
+        if button == "LEFT" and BARIDX > 1 then BARIDX = BARIDX - 1
+        elseif button == "RIGHT" and BARIDX < nbar then BARIDX = BARIDX + 1
+        elseif button == "DOWN" and total > 0 then
+            IDX, BARIDX, button = BARIDX, nil, "STAY"
+        end
+    elseif button == "UP" and nbar > 0 and (IDX or 1) <= cols then
+        BARIDX, button = IDX or 1, "STAY"
+    end
+    if BARIDX or total == 0 then
+        BARIDX = BARIDX or 1
+        if BARIDX > nbar then BARIDX = nbar end
+        if BARIDX < 1 then return end
+        self:SetBindingClick(true, "PAD1", self:GetName(), "MENU")
+        self:CallMethod("FocusBar", BARIDX)
+        return
+    end
     -- One big bag: walk a single grid, then work out which bag and slot that is.
-    local total = 0
-    for b = 0, 4 do total = total + sizes[b] end
-    if total == 0 then return end
     IDX = IDX or 1
     if IDX > total then IDX = total end
     if button == "LEFT" and IDX > 1 then IDX = IDX - 1
@@ -39,7 +86,7 @@ local NAV = [[
         elseif (IDX - 1) - ((IDX - 1) % cols) < (total - 1) - ((total - 1) % cols) then IDX = total end
     end
     BAG, SLOT = 0, IDX
-    while BAG < 4 and SLOT > sizes[BAG] do SLOT = SLOT - sizes[BAG]; BAG = BAG + 1 end
+    while BAG < 5 and SLOT > sizes[BAG] do SLOT = SLOT - sizes[BAG]; BAG = BAG + 1 end
     self:SetBindingClick(true, "PAD1", "ForgeBagsFrameBag" .. BAG .. "Item" .. SLOT, "RightButton")
     self:CallMethod("Focus", BAG, SLOT)
 ]]
@@ -71,14 +118,14 @@ function nav:SetOpen(open)
     else
         if highlight then highlight:Hide() end
         if GameTooltip then GameTooltip:Hide() end
+        ns.barFocus = nil
+        if ns.MenuClose then ns.MenuClose() end
+        if ns.HighlightBag then ns.HighlightBag(nil) end
         if ns.frame:IsShown() then ns.frame:Hide() end
     end
 end
 
-function nav:Focus(bag, slot)
-    local b = ns.buttons[bag] and ns.buttons[bag][slot]
-    if not (b and ns.frame) then return end
-    if not ns.frame:IsShown() then ns.frame:Show() end  -- the d-pad is still ours: show where it is
+local function ring(b)
     if not highlight then
         highlight = ns.frame:CreateTexture(nil, "OVERLAY", nil, 7)
         highlight:SetTexture("Interface\\Buttons\\CheckButtonHilight")
@@ -88,6 +135,34 @@ function nav:Focus(bag, slot)
     highlight:SetPoint("TOPLEFT", b, "TOPLEFT", -3, 3)
     highlight:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 3, -3)
     highlight:Show()
+end
+
+-- On the bag bar: ring the bag, light its items, show its tooltip.
+function nav:FocusBar(i)
+    local bag = ns.barOrder[i]
+    local b = bag and ns.bagbar[bag]
+    if not (b and ns.frame) then return end
+    if not ns.frame:IsShown() then ns.frame:Show() end
+    ring(b)
+    ns.barFocus = bag
+    ns.HighlightBag(bag)
+    ns.BarTooltip(b, bag)
+end
+
+-- The options menu, driven from the snippet (it passes the bar position).
+function nav:MenuShow(i, idx)
+    local n = ns.MenuShow(ns.barOrder[i], idx)
+    if not combat() then nav:SetAttribute("menucount", n) end
+end
+function nav:MenuPick(idx) ns.MenuPick(idx) end
+function nav:MenuClose() ns.MenuClose() end
+
+function nav:Focus(bag, slot)
+    local b = ns.buttons[bag] and ns.buttons[bag][slot]
+    if not (b and ns.frame) then return end
+    if ns.barFocus then ns.barFocus = nil; ns.HighlightBag(nil) end
+    if not ns.frame:IsShown() then ns.frame:Show() end  -- the d-pad is still ours: show where it is
+    ring(b)
     ns.focus = { bag, slot }
     if GameTooltip and GameTooltip.SetBagItem then
         GameTooltip:SetOwner(b, "ANCHOR_LEFT")
@@ -101,7 +176,8 @@ end
 function ns.PadLayout(sizes, cols)
     if combat() then return end
     nav:SetAttribute("cols", cols)
-    for bag = 0, 4 do nav:SetAttribute("size" .. bag, sizes[bag] or 0) end
+    for bag = 0, 5 do nav:SetAttribute("size" .. bag, sizes[bag] or 0) end
+    nav:SetAttribute("barcount", #ns.barOrder)
 end
 
 -- Opening or closing from /fbag or the mouse. Out of combat it goes through the snippet so the
