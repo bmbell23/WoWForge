@@ -78,6 +78,8 @@ function CreateFrame(kind, name, parent, template)
   if template == "ContainerFrameItemButtonTemplate" then
     _G[name .. "IconTexture"] = newframe()
     rawset(f, "ExtendedSlot", newframe())  -- Mainline's blue authenticator-slot frame, shown by default
+    rawset(f, "JunkIcon", newframe())
+    _G[name .. "IconQuestTexture"] = newframe()
   end
   return f
 end
@@ -413,3 +415,25 @@ def test_sort_off_shows_the_real_order():
     fbag(g, "sort off")
     fbag(g, "show")
     assert shown(g, ns)[:3] == [(0, 1), (0, 2), (0, 3)]
+
+
+def test_junk_and_quest_items_marked_like_blizzards_bags():
+    lua, g, ns = load("""
+      bags[0][3] = { 5, 1, 0, "|Hitem:5|h[Broken Fang]|h" }
+      bags[0][4] = { 6, 1, 1, "|Hitem:6|h[Torn Letter]|h" }
+      bags[0][5] = { 7, 1, 1, "|Hitem:7|h[Bear Pelt]|h" }
+      function GetContainerItemQuestInfo(bag, slot)
+        if bag == 0 and slot == 4 then return false, 123, false end  -- starts a quest
+        if bag == 0 and slot == 5 then return true, nil, false end   -- quest item
+        return false, nil, false
+      end
+    """)
+    g.fire("PLAYER_LOGIN")
+    fbag(g, "sort off")
+    fbag(g, "show")
+    junk = button(g, 0, 3)
+    assert junk.JunkIcon.shown and not button(g, 0, 1).JunkIcon.shown
+    assert list(g.ForgeBagsFrameBag0Item3IconTexture.vertex.values())[0] < 1  # a touch dimmer
+    assert "QuestBang" in g.ForgeBagsFrameBag0Item4IconQuestTexture.texture
+    assert "QuestBorder" in g.ForgeBagsFrameBag0Item5IconQuestTexture.texture
+    assert not g.ForgeBagsFrameBag0Item1IconQuestTexture.shown

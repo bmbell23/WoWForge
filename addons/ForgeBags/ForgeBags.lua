@@ -19,7 +19,7 @@ local BAGS = { 0, 1, 2, 3, 4, 5 }  -- the backpack, four bag slots, and the reag
 local MAX_SLOTS = 36            -- the biggest bag any client has
 local SIZE, GAP, PAD, LABEL = 37, 4, 14, 16
 local TEMPLATE = "ContainerFrameItemButtonTemplate"
-local EXTRAS = { "ExtendedSlot", "BagIndicator", "BattlepayItemTexture", "NewItemTexture", "UpgradeIcon", "JunkIcon" }
+local EXTRAS = { "ExtendedSlot", "BagIndicator", "BattlepayItemTexture", "NewItemTexture", "UpgradeIcon" }
 -- Specialty bags get a faint tint on their slots (constants, not settings: README rule 6).
 -- Keys are bag-family bits from GetContainerNumFreeSlots; "reagent" is the reagent bag slot.
 local TINTS = {
@@ -211,6 +211,18 @@ function ns.HighlightBag(bag)
     end
 end
 
+-- isQuestItem, startsQuest (an item that starts a quest you haven't picked up).
+function ns.QuestInfo(bag, slot)
+    if C_Container and C_Container.GetContainerItemQuestInfo then
+        local q = C_Container.GetContainerItemQuestInfo(bag, slot)
+        if type(q) == "table" then return q.isQuestItem or q.questID ~= nil, (q.questID ~= nil and not q.isActive) end
+    elseif GetContainerItemQuestInfo then
+        local isQuest, questID, isActive = GetContainerItemQuestInfo(bag, slot)
+        return isQuest or questID ~= nil, (questID ~= nil and not isActive)
+    end
+    return false, false
+end
+
 local function paint(b, bag, slot)
     local tex, count, locked, quality, link = ns.Item(bag, slot)
     local icon = iconOf(b)
@@ -228,11 +240,30 @@ local function paint(b, bag, slot)
         local r = rawget(b, key)
         if r and r.Hide then r:Hide() end
     end
+    -- Junk and quest items, marked the way Blizzard's own bags do: the small gold coin in the
+    -- corner for grey junk (and the icon a touch dimmer), the gold quest border, or the "!"
+    -- for an item that starts a quest.
+    local junk = tex and quality == 0
+    local junkIcon = rawget(b, "JunkIcon")
+    if junkIcon then junkIcon:SetShown(junk and true or false) end
+    local isQuest, starts = false, false
+    if tex then isQuest, starts = ns.QuestInfo(bag, slot) end
+    local qt = rawget(b, "IconQuestTexture") or _G[b:GetName() .. "IconQuestTexture"]
+    if qt then
+        if isQuest then
+            qt:SetTexture(starts and (TEXTURE_ITEM_QUEST_BANG or "Interface\\ContainerFrame\\UI-Icon-QuestBang")
+                or (TEXTURE_ITEM_QUEST_BORDER or "Interface\\ContainerFrame\\UI-Icon-QuestBorder"))
+            qt:Show()
+        else
+            qt:Hide()
+        end
+    end
     local tint = ns.Tint(bag)
     local r, g, bl = 1, 1, 1
     if tint then r, g, bl = tint[1], tint[2], tint[3] end
     if icon and icon.SetVertexColor then
-        if tex then icon:SetVertexColor(1, 1, 1) else icon:SetVertexColor(r, g, bl) end
+        local v = junk and 0.8 or 1
+        if tex then icon:SetVertexColor(v, v, v) else icon:SetVertexColor(r, g, bl) end
     end
     local border = rawget(b, "NormalTexture") or (b.GetNormalTexture and b:GetNormalTexture())
     if border and border.SetVertexColor then border:SetVertexColor(r, g, bl) end
@@ -259,7 +290,8 @@ local function sortKey(bag, slot)
         local r = { pcall(info, link) }
         if r[1] then id, classID, subID = r[2], r[7], r[8] end
     end
-    local group = (quality == 0 and "junk") or BY_CLASS[classID or -1] or "other"
+    local group = (quality == 0 and "junk") or (ns.QuestInfo(bag, slot) and "quest")
+        or BY_CLASS[classID or -1] or "other"
     local name = link and string.match(link, "%[(.-)%]") or ""
     return GROUP[group], (subID or 0), name, -(count or 1), id
 end
