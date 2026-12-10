@@ -101,15 +101,17 @@ def test_older_client_falls_back_to_plain_buttons():
     assert ns.status.made == 180 and ns.status.template == "ContainerFrameItemButtonTemplate"
 
 
-def test_one_row_per_bag_with_its_free_space():
+def test_one_big_bag_with_the_free_space():
     lua, g, ns = load()
     fbag(g)
     assert g.ForgeBagsFrame.shown
     assert (ns.free, ns.total) == (24, 26)
-    shown = [s for s in range(1, 37) if button(g, 0, s).shown]
-    assert shown == list(range(1, 17))
-    assert not button(g, 2, 1).shown  # empty bag slot: no row
-    assert not g.ForgeBagsFrameBag2.shown
+    assert [s for s in range(1, 37) if button(g, 0, s).shown] == list(range(1, 17))
+    assert [s for s in range(1, 37) if button(g, 1, s).shown] == list(range(1, 11))
+    assert not button(g, 2, 1).shown  # no bag in that slot
+    # One grid: bag 1 carries straight on from the backpack (slot 17 of 26 = row 2, column 5).
+    p16, p17 = button(g, 0, 16).point, button(g, 1, 1).point
+    assert p17[4] - p16[4] == 41 and p17[5] == p16[5]
     assert g.counts["ForgeBagsFrameBag0Item1"] == 5
     assert g.ForgeBagsFrameBag0Item1IconTexture.texture == 134830
     assert "Empty" in g.ForgeBagsFrameBag0Item3IconTexture.texture  # Blizzard's empty-slot art
@@ -119,8 +121,27 @@ def test_rows_wrap_at_the_column_setting():
     lua, g, ns = load()
     fbag(g, "columns 8")
     fbag(g, "show")
-    p9 = button(g, 0, 9).point
-    assert p9[4] == 0 and p9[5] < 0  # slot 9 starts the second line of the backpack row
+    p1, p9 = button(g, 0, 1).point, button(g, 0, 9).point
+    assert p9[4] == p1[4] and p9[5] < p1[5]  # slot 9 starts the second line
+
+
+def test_bag_bar_equips_and_takes_off_bags():
+    lua, g, ns = load("""
+      function ContainerIDToInventoryID(bag) return 30 + bag end
+      function GetInventoryItemTexture(_, id) if id == 31 then return 133639 end end
+      cursor = false
+      function CursorHasItem() return cursor end
+      calls = {}
+      function PutItemInBag(id) calls[#calls + 1] = "put " .. id end
+      function PickupBagFromSlot(id) calls[#calls + 1] = "pick " .. id end
+    """)
+    fbag(g)
+    assert g.ForgeBagsFrameBagSlot1.fbIcon.texture == 133639
+    assert "Slot-Bag" in g.ForgeBagsFrameBagSlot2.fbIcon.texture  # empty bag slot art
+    lua.execute("ForgeBagsFrameBagSlot1.scripts.OnDragStart(ForgeBagsFrameBagSlot1)")
+    g.cursor = True
+    lua.execute("ForgeBagsFrameBagSlot2.scripts.OnReceiveDrag(ForgeBagsFrameBagSlot2)")
+    assert list(g.calls.values()) == ["pick 31", "put 32"]
 
 
 def test_opens_and_updates_in_combat():
@@ -209,8 +230,8 @@ def test_open_borrows_the_dpad_and_a_uses_the_focused_slot():
     assert list(g.GameTooltip.bagitem.values()) == [0, 1]
 
 
-def test_dpad_walks_rows_and_bags():
-    lua, g, ns = load()  # backpack 16 slots, bag 1 has 10; 12 per row
+def test_dpad_walks_one_big_grid():
+    lua, g, ns = load()  # backpack 16 + bag 1 with 10 = 26 slots, 12 per row
     press(g, "TOGGLE")
     press(g, "LEFT")
     assert focus(g).startswith("ForgeBagsFrameBag0Item1:")  # nowhere to go
@@ -219,11 +240,14 @@ def test_dpad_walks_rows_and_bags():
     press(g, "LEFT"); press(g, "DOWN")
     assert focus(g).startswith("ForgeBagsFrameBag0Item13:")  # next row, same column
     press(g, "DOWN")
-    assert focus(g).startswith("ForgeBagsFrameBag1Item1:")  # into the next bag
+    assert focus(g).startswith("ForgeBagsFrameBag1Item9:")  # grid slot 25 is in bag 1
+    press(g, "DOWN")
+    assert focus(g).startswith("ForgeBagsFrameBag1Item9:")  # bottom row: stays
     press(g, "UP")
-    assert focus(g).startswith("ForgeBagsFrameBag0Item13:")  # back to the backpack's last row
-    press(g, "RIGHT"); press(g, "RIGHT"); press(g, "RIGHT"); press(g, "RIGHT")
-    assert focus(g).startswith("ForgeBagsFrameBag1Item1:")  # right off the end of a bag: next bag
+    assert focus(g).startswith("ForgeBagsFrameBag0Item13:")
+    for _ in range(4):
+        press(g, "RIGHT")
+    assert focus(g).startswith("ForgeBagsFrameBag1Item1:")  # past the backpack's last slot
     press(g, "LEFT")
     assert focus(g).startswith("ForgeBagsFrameBag0Item16:")
 

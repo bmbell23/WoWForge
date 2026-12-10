@@ -1,5 +1,5 @@
 -- ForgeBags 0.2 (#31): the combat test before the real build.
--- One window, one row per bag with its free space. Every slot is a Blizzard item button
+-- One window, one big bag (every bag's slots in one grid) with the bags themselves on top. Every slot is a Blizzard item button
 -- (ContainerFrameItemButtonTemplate), so right-click uses the item exactly as Blizzard's own
 -- bags do, in combat included. All the buttons are made at load for the biggest bag there is,
 -- so nothing is ever created mid-fight; a bag swap only shows/hides and re-points buttons.
@@ -22,7 +22,7 @@ local EXTRAS = { "ExtendedSlot", "BagIndicator", "BattlepayItemTexture", "NewIte
 local EMPTY_ART = "Interface\\PaperDoll\\UI-Backpack-EmptySlot"
 
 local db, frame, title, footer
-local holders, buttons, labels = {}, {}, {}  -- by bag; buttons[bag][slot]
+local holders, buttons = {}, {}  -- by bag; buttons[bag][slot]
 local status = { template = "not built", made = 0, blocked = 0, protected = false }
 local dirty = true
 local events = CreateFrame("Frame")
@@ -152,10 +152,10 @@ function ns.Build()
         local holder = CreateFrame("Frame", "ForgeBagsFrameBag" .. bag, frame)
         holder:SetID(bag)
         holders[bag] = holder
-        labels[bag] = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         buttons[bag] = {}
         for slot = 1, MAX_SLOTS do buttons[bag][slot] = newButton(holder, bag, slot) end
     end
+    if ns.BuildBagBar then ns.BuildBagBar(frame, title) end
     status.protected = (frame.IsProtected and frame:IsProtected()) and true or false
     status.kind = kind
     -- Does Blizzard's button see the right bag? (Mainline reads it through GetBagID.)
@@ -193,55 +193,39 @@ local function paint(b, bag, slot)
     return tex ~= nil
 end
 
--- Re-lay the rows (bag sizes can change mid-fight: only show/hide/anchor, never create).
+-- One big bag: every slot of every bag in a single grid, backpack first. Bag sizes can change
+-- mid-fight, so this only shows/hides and anchors, never creates.
 function ns.Update()
     if not frame then return end
     dirty = false
     local cols = math.max(4, math.min(MAX_SLOTS, tonumber(db and db.profile.columns) or 12))
-    local y, width = PAD + LABEL + 4, 0
-    local free, total, sizes = 0, 0, {}
+    local top = PAD + LABEL + 4
+    if ns.UpdateBagBar then top = top + ns.UpdateBagBar() end
+    local i, free, sizes = 0, 0, {}
     for _, bag in ipairs(BAGS) do
         local n = math.min(ns.NumSlots(bag), MAX_SLOTS)
         sizes[bag] = n
-        local holder, label = holders[bag], labels[bag]
-        if n > 0 then
-            local used = 0
-            for slot = 1, MAX_SLOTS do
-                local b = buttons[bag][slot]
-                if slot <= n then
-                    if paint(b, bag, slot) then used = used + 1 end
-                    local i = slot - 1
-                    b:ClearAllPoints()
-                    b:SetPoint("TOPLEFT", holder, "TOPLEFT", (i % cols) * (SIZE + GAP),
-                        -math.floor(i / cols) * (SIZE + GAP))
-                    b:Show()
-                else
-                    b:Hide()
-                end
+        holders[bag]:SetAllPoints(frame)
+        for slot = 1, MAX_SLOTS do
+            local b = buttons[bag][slot]
+            if slot <= n then
+                if not paint(b, bag, slot) then free = free + 1 end
+                b:ClearAllPoints()
+                b:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD + (i % cols) * (SIZE + GAP),
+                    -(top + math.floor(i / cols) * (SIZE + GAP)))
+                b:Show()
+                i = i + 1
+            else
+                b:Hide()
             end
-            label:ClearAllPoints()
-            label:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -y)
-            label:SetText(string.format("%s  |cffffffff%d free|r of %d", ns.BagName(bag), n - used, n))
-            label:Show()
-            y = y + LABEL
-            local lines = math.ceil(n / cols)
-            holder:ClearAllPoints()
-            holder:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -y)
-            holder:SetSize(math.min(n, cols) * (SIZE + GAP), lines * (SIZE + GAP))
-            holder:Show()
-            y = y + lines * (SIZE + GAP) + 6
-            width = math.max(width, math.min(n, cols) * (SIZE + GAP))
-            free, total = free + (n - used), total + n
-        else
-            for slot = 1, MAX_SLOTS do buttons[bag][slot]:Hide() end
-            holder:Hide()
-            label:Hide()
         end
     end
-    footer:SetText(string.format("%d free of %d", free, total))
-    ns.free, ns.total = free, total
+    footer:SetText(string.format("%d free of %d", free, i))
+    ns.free, ns.total = free, i
     if ns.PadLayout then ns.PadLayout(sizes, cols) end
-    frame:SetSize(math.max(width, 160) + PAD * 2, y + LABEL + PAD)
+    local lines = math.max(1, math.ceil(i / cols))
+    frame:SetSize(math.max(math.min(i, cols) * (SIZE + GAP), 200) + PAD * 2,
+        top + lines * (SIZE + GAP) + LABEL + PAD)
 end
 
 -- Bag sizes for the gamepad driver even while closed, so a first open in combat can navigate.
@@ -316,7 +300,8 @@ end
 events:RegisterEvent("ADDON_LOADED")
 UI.RegisterEvents(events, {
     "BAG_UPDATE", "BAG_UPDATE_DELAYED", "ITEM_LOCK_CHANGED", "BAG_UPDATE_COOLDOWN",
-    "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_LOGIN", "UPDATE_BINDINGS", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN",
+    "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_LOGIN", "UPDATE_BINDINGS",
+    "BAG_CONTAINER_UPDATE", "PLAYER_EQUIPMENT_CHANGED", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN",
 })
 events:SetScript("OnEvent", function(_, event, arg1, arg2)
     if event == "ADDON_LOADED" then
