@@ -10,6 +10,7 @@ local UI = ns.ForgeUI
 
 local DEFAULTS = {
     columns = 12,  -- slots per line before a bag's row wraps
+    sort = true,   -- show the bags sorted (gear, consumables, trade goods...); items never move
 }
 
 BINDING_NAME_FORGEBAGS_TOGGLE = "ForgeBags: open / close your bags"
@@ -238,48 +239,106 @@ local function paint(b, bag, slot)
     return tex ~= nil
 end
 
--- One big bag: every slot of every bag in a single grid, backpack first. Bag sizes can change
--- mid-fight, so this only shows/hides and anchors, never creates.
+---------------------------------------------------------------------------
+-- Sorting is for the eye only: each button is still its real bag slot, we just place them in
+-- order. Nothing ever moves in your bags, so it's instant, free and fine in combat. In combat
+-- the order holds still (so the d-pad's A stays on the slot you see, and nothing jumps around);
+-- it re-sorts when the fight ends.
+---------------------------------------------------------------------------
+-- Groups in display order. classIDs are Blizzard's Enum.ItemClass.
+local GROUP = { gear = 1, consumable = 2, reagent = 3, tradegoods = 4, quest = 5, other = 6, junk = 7, empty = 9 }
+local BY_CLASS = { [2] = "gear", [4] = "gear", [0] = "consumable", [5] = "reagent", [7] = "tradegoods",
+                   [12] = "quest", [1] = "other", [9] = "other", [15] = "other" }
+
+local function sortKey(bag, slot)
+    local tex, count, _, quality, link = ns.Item(bag, slot)
+    if not tex then return GROUP.empty, 0, "", 0 end
+    local info = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    local id, classID, subID
+    if info and link then
+        local r = { pcall(info, link) }
+        if r[1] then id, classID, subID = r[2], r[7], r[8] end
+    end
+    local group = (quality == 0 and "junk") or BY_CLASS[classID or -1] or "other"
+    local name = link and string.match(link, "%[(.-)%]") or ""
+    return GROUP[group], (subID or 0), name, -(count or 1), id
+end
+
+-- The slots to show, in order: { {bag, slot}, ... }.
+local order, orderSig = {}, ""
+function ns.Order()
+    local sizes, sig = {}, {}
+    for _, bag in ipairs(BAGS) do
+        sizes[bag] = math.min(ns.NumSlots(bag), MAX_SLOTS)
+        sig[#sig + 1] = sizes[bag]
+    end
+    sig = table.concat(sig, ",")
+    local frozen = InCombatLockdown and InCombatLockdown() and sig == orderSig and #order > 0
+    if not frozen then
+        local list = {}
+        for _, bag in ipairs(BAGS) do
+            for slot = 1, sizes[bag] do
+                local k = { bag = bag, slot = slot }
+                k.g, k.sub, k.name, k.count = sortKey(bag, slot)
+                list[#list + 1] = k
+            end
+        end
+        if not db or db.profile.sort then
+            table.sort(list, function(x, y)
+                if x.g ~= y.g then return x.g < y.g end
+                if x.sub ~= y.sub then return x.sub < y.sub end
+                if x.name ~= y.name then return x.name < y.name end  -- same item: stacks side by side
+                if x.count ~= y.count then return x.count < y.count end
+                if x.bag ~= y.bag then return x.bag < y.bag end
+                return x.slot < y.slot
+            end)
+        end
+        order, orderSig = list, sig
+    end
+    return order, sizes
+end
+
+-- One big bag: every slot of every bag in a single grid. Bag sizes can change mid-fight, so
+-- this only shows/hides and anchors, never creates.
 function ns.Update()
     if not frame then return end
     dirty = false
     local cols = math.max(4, math.min(MAX_SLOTS, tonumber(db and db.profile.columns) or 12))
     local top = PAD + LABEL + 4
     if ns.UpdateBagBar then top = top + ns.UpdateBagBar() end
-    local i, free, sizes = 0, 0, {}
+    local list, sizes = ns.Order()
+    local placed = {}
+    local free = 0
+    for i, k in ipairs(list) do
+        local b = buttons[k.bag][k.slot]
+        if not paint(b, k.bag, k.slot) then free = free + 1 end
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD + ((i - 1) % cols) * (SIZE + GAP),
+            -(top + math.floor((i - 1) / cols) * (SIZE + GAP)))
+        b:Show()
+        placed[b] = true
+    end
     for _, bag in ipairs(BAGS) do
-        local n = math.min(ns.NumSlots(bag), MAX_SLOTS)
-        sizes[bag] = n
         holders[bag]:SetAllPoints(frame)
         for slot = 1, MAX_SLOTS do
             local b = buttons[bag][slot]
-            if slot <= n then
-                if not paint(b, bag, slot) then free = free + 1 end
-                b:ClearAllPoints()
-                b:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD + (i % cols) * (SIZE + GAP),
-                    -(top + math.floor(i / cols) * (SIZE + GAP)))
-                b:Show()
-                i = i + 1
-            else
-                b:Hide()
-            end
+            if not placed[b] then b:Hide() end
         end
     end
-    footer:SetText(string.format("%d free of %d", free, i))
-    ns.free, ns.total = free, i
-    if ns.PadLayout then ns.PadLayout(sizes, cols) end
-    local lines = math.max(1, math.ceil(i / cols))
-    frame:SetSize(math.max(math.min(i, cols) * (SIZE + GAP), 200) + PAD * 2,
+    local n = #list
+    footer:SetText(string.format("%d free of %d", free, n))
+    ns.free, ns.total = free, n
+    if ns.PadLayout then ns.PadLayout(list, cols) end
+    local lines = math.max(1, math.ceil(n / cols))
+    frame:SetSize(math.max(math.min(n, cols) * (SIZE + GAP), 200) + PAD * 2,
         top + lines * (SIZE + GAP) + LABEL + PAD)
 end
 
--- Bag sizes for the gamepad driver even while closed, so a first open in combat can navigate.
+-- The order for the gamepad driver even while closed, so a first open in combat can navigate.
 function ns.PadSizes()
     if not ns.PadLayout then return end
     if ns.UpdateBagBar and frame and not (InCombatLockdown and InCombatLockdown()) then ns.UpdateBagBar() end
-    local sizes = {}
-    for _, bag in ipairs(BAGS) do sizes[bag] = math.min(ns.NumSlots(bag), MAX_SLOTS) end
-    ns.PadLayout(sizes, math.max(4, math.min(MAX_SLOTS, tonumber(db and db.profile.columns) or 12)))
+    ns.PadLayout((ns.Order()), math.max(4, math.min(MAX_SLOTS, tonumber(db and db.profile.columns) or 12)))
 end
 
 function ns.Toggle(on)
@@ -318,6 +377,12 @@ SlashCmdList.FORGEBAGS = function(input)
         ns.Toggle(true)
     elseif cmd == "hide" then
         ns.Toggle(false)
+    elseif cmd == "sort" and (arg == "on" or arg == "off") then
+        db.profile.sort = arg == "on"
+        orderSig = ""
+        ns.Update()
+        say(db.profile.sort and "bags shown sorted: gear, consumables, reagents, trade goods, quest, other, junk, then empty"
+            or "bags shown in their real order")
     elseif cmd == "columns" and tonumber(arg) then
         db.profile.columns = math.max(4, math.min(MAX_SLOTS, math.floor(tonumber(arg))))
         ns.Update()
@@ -335,7 +400,7 @@ SlashCmdList.FORGEBAGS = function(input)
         db:Reset(); ns.Update(); say("settings reset")
     else
         say("/fbag opens and closes your bags (or bind a key: Key Bindings > AddOns). "
-            .. "Also: columns <n>, log [n], char, account, reset")
+            .. "Also: sort on|off, columns <n>, log [n], char, account, reset")
         say("now: " .. statusLine())
     end
 end
@@ -370,7 +435,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         ns.Log("combat ends")
         if ns.PadAfterCombat then ns.PadAfterCombat() end
         if ns.PadBindKeys then ns.PadBindKeys() end
-        if frame and frame:IsShown() then ns.Update() end  -- bag sizes for the pad, if they changed
+        if frame and frame:IsShown() then ns.Update() else ns.PadSizes() end  -- re-sort after the fight
     elseif event == "PLAYER_LOGIN" or event == "UPDATE_BINDINGS" then
         if ns.PadBindKeys then ns.PadBindKeys() end
         ns.PadSizes()

@@ -29,12 +29,8 @@ local NAV = [[
     end
     if not OPEN then return end
     -- Read after opening: the first open lays the window out, which is what sets these.
-    local sizes, cols = newtable(), self:GetAttribute("cols") or 12
-    local total, nbar = 0, self:GetAttribute("barcount") or 0
-    for b = 0, 5 do
-        sizes[b] = self:GetAttribute("size" .. b) or 0
-        total = total + sizes[b]
-    end
+    local cols = self:GetAttribute("cols") or 12
+    local total, nbar = self:GetAttribute("total") or 0, self:GetAttribute("barcount") or 0
     -- The options menu on a bag: up/down choose, A picks, B backs out (handled above).
     if MENU then
         local count = self:GetAttribute("menucount") or 1
@@ -75,7 +71,7 @@ local NAV = [[
         self:CallMethod("FocusBar", BARIDX)
         return
     end
-    -- One big bag: walk a single grid, then work out which bag and slot that is.
+    -- One big bag: walk the grid as shown (sorted), then look up which real bag and slot that is.
     IDX = IDX or 1
     if IDX > total then IDX = total end
     if button == "LEFT" and IDX > 1 then IDX = IDX - 1
@@ -85,8 +81,9 @@ local NAV = [[
         if IDX + cols <= total then IDX = IDX + cols
         elseif (IDX - 1) - ((IDX - 1) % cols) < (total - 1) - ((total - 1) % cols) then IDX = total end
     end
-    BAG, SLOT = 0, IDX
-    while BAG < 5 and SLOT > sizes[BAG] do SLOT = SLOT - sizes[BAG]; BAG = BAG + 1 end
+    local p = self:GetAttribute("pos" .. IDX) or 1
+    SLOT = p % 100
+    BAG = (p - SLOT) / 100
     self:SetBindingClick(true, "PAD1", "ForgeBagsFrameBag" .. BAG .. "Item" .. SLOT, "RightButton")
     self:CallMethod("Focus", BAG, SLOT)
 ]]
@@ -171,12 +168,17 @@ function nav:Focus(bag, slot)
     end
 end
 
--- Bag sizes and the row width, for the snippet. Attributes can't change in combat; the
+-- The shown order (real bag/slot per grid place) and row width, for the snippet. Attributes can't change in combat; the
 -- next layout after combat catches up (a bag swap mid-fight is rare).
-function ns.PadLayout(sizes, cols)
+local posWere = {}
+function ns.PadLayout(list, cols)
     if combat() then return end
     nav:SetAttribute("cols", cols)
-    for bag = 0, 5 do nav:SetAttribute("size" .. bag, sizes[bag] or 0) end
+    nav:SetAttribute("total", #list)
+    for i, k in ipairs(list) do
+        local p = k.bag * 100 + k.slot
+        if posWere[i] ~= p then nav:SetAttribute("pos" .. i, p); posWere[i] = p end
+    end
     nav:SetAttribute("barcount", #ns.barOrder)
 end
 

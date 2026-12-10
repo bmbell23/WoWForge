@@ -22,7 +22,14 @@ function GetContainerNumFreeSlots(bag) return 0, families[bag] or 0 end
 function ContainerIDToInventoryID(bag) if bag >= 1 and bag <= 5 then return 30 + bag end end
 equipped = { [31] = 133639 }
 function GetInventoryItemTexture(_, id) return equipped[id] end
-function GetItemInfoInstant(link) if link and link:find("Bag") then return 1, "Container", "Bag", "INVTYPE_BAG" end end
+-- itemID, type, subType, equipLoc, icon, classID, subclassID
+classes = { Bag = 1, Potion = 0, Bandage = 0, Cloth = 7, Sword = 2 }
+function GetItemInfoInstant(link)
+  if not link then return end
+  for word, cls in pairs(classes) do
+    if link:find(word) then return 1, "x", "x", (cls == 1) and "INVTYPE_BAG" or "", 1, cls, 0 end
+  end
+end
 cursor = false
 function CursorHasItem() return cursor end
 calls = {}
@@ -349,3 +356,60 @@ def test_closed_by_mouse_in_combat_hands_back_after_combat():
     g.incombat = False
     g.fire("PLAYER_REGEN_ENABLED")
     assert len(g.bindings) == 0
+
+
+SORT_BAGS = """
+bags[0] = { size = 6,
+  [1] = { 1, 1, 1, "|Hitem:7|h[Linen Cloth]|h" },
+  [2] = { 2, 1, 2, "|Hitem:8|h[Short Sword]|h" },
+  [4] = { 1, 1, 1, "|Hitem:7|h[Linen Cloth]|h" },
+  [5] = { 3, 3, 1, "|Hitem:929|h[Healing Potion]|h" } }
+bags[1] = { size = 4, [2] = { 1, 1, 1, "|Hitem:7|h[Linen Cloth]|h" } }
+"""
+
+
+def shown(g, ns):
+    """(bag, slot) in grid order, read back from where the buttons were placed."""
+    out = []
+    for bag in range(6):
+        for slot in range(1, 37):
+            b = button(g, bag, slot)
+            if b.shown:
+                p = b.point
+                out.append((-p[5], p[4], bag, slot))
+    return [(bag, slot) for *_, bag, slot in sorted(out)]
+
+
+def test_shown_sorted_gear_first_and_stacks_side_by_side():
+    lua, g, ns = load(SORT_BAGS)
+    fbag(g)
+    assert shown(g, ns)[:5] == [(0, 2), (0, 5), (0, 1), (0, 4), (1, 2)]  # sword, potion, 3x linen
+    assert (ns.free, ns.total) == (5, 10)  # empties last, still counted
+    assert all(button(g, 0, s).parent.name == "ForgeBagsFrameBag0" for s in range(1, 7))  # still real slots
+
+
+def test_pad_a_uses_the_real_slot_under_the_highlight():
+    lua, g, ns = load(SORT_BAGS)
+    press(g, "TOGGLE")
+    assert focus(g) == "ForgeBagsFrameBag0Item2:RightButton"  # the sword, shown first
+    press(g, "RIGHT"); press(g, "RIGHT"); press(g, "RIGHT"); press(g, "RIGHT")
+    assert focus(g) == "ForgeBagsFrameBag1Item2:RightButton"  # the third linen, from bag 1
+
+
+def test_order_holds_still_in_combat_and_resorts_after():
+    lua, g, ns = load(SORT_BAGS)
+    fbag(g)
+    g.incombat = True
+    lua.execute('bags[0][3] = { 9, 1, 4, "|Hitem:9|h[Another Sword]|h" }')  # looted mid-fight
+    g.fire("BAG_UPDATE", 0)
+    assert shown(g, ns)[5] == (0, 3)  # stays in its empty place: nothing jumps
+    g.incombat = False
+    g.fire("PLAYER_REGEN_ENABLED")
+    assert shown(g, ns)[:2] == [(0, 3), (0, 2)]  # gear together after the fight
+
+
+def test_sort_off_shows_the_real_order():
+    lua, g, ns = load(SORT_BAGS)
+    fbag(g, "sort off")
+    fbag(g, "show")
+    assert shown(g, ns)[:3] == [(0, 1), (0, 2), (0, 3)]
