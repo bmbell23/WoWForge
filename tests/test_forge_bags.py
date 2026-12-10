@@ -20,6 +20,29 @@ templates, kinds = {}, {}
 local Frame = getmetatable(UIParent)
 function Frame:SetID(id) rawset(self, "id", id) end
 function Frame:GetID() return rawget(self, "id") or 0 end
+-- Secure handlers, as far as ForgeBags uses them: attributes, the _onclick snippet run in its own
+-- persistent environment (like WoW's restricted one), click bindings it owns, CallMethod.
+function Frame:SetAttribute(k, v) local a = rawget(self, "attrs") or {}; rawset(self, "attrs", a); a[k] = v end
+function Frame:GetAttribute(k) local a = rawget(self, "attrs"); return a and a[k] end
+bindings = {}
+function Frame:SetBindingClick(_, key, name, btn) bindings[key] = name .. ":" .. btn end
+function Frame:ClearBindings() bindings = {} end
+function Frame:CallMethod(m, ...) self[m](self, ...) end
+local envs = {}
+local function runsnippet(self, body, button)
+  envs[self] = envs[self] or setmetatable({ newtable = function() return {} end }, { __index = _G })
+  local env = envs[self]
+  env.self, env.button = self, button
+  local f = assert(loadstring(body)); setfenv(f, env); f()
+end
+function Frame:Click(button) local body = self:GetAttribute("_onclick"); if body then runsnippet(self, body, button) end end
+function SecureHandlerExecute(f, body) runsnippet(f, body) end
+overrides = {}
+function SetOverrideBindingClick(_, _, key, name, btn) overrides[key] = name .. ":" .. btn end
+function ClearOverrideBindings() overrides = {} end
+function GetBindingKey(cmd) if cmd == "FORGEBAGS_TOGGLE" then return "CTRL-B" end end
+GameTooltip = newframe("GameTooltip")
+function GameTooltip:SetBagItem(b, s) self.bagitem = { b, s } end
 local plainCreate = CreateFrame
 function CreateFrame(kind, name, parent, template)
   if template then templates[#templates + 1] = template end
@@ -28,7 +51,10 @@ function CreateFrame(kind, name, parent, template)
   if broken_template and template == "ContainerFrameItemButtonTemplate" then error("unknown template") end
   local f = plainCreate(kind, name, parent, template)
   rawset(f, "parent", parent)
-  if template == "ContainerFrameItemButtonTemplate" then _G[name .. "IconTexture"] = newframe() end
+  if template == "ContainerFrameItemButtonTemplate" then
+    _G[name .. "IconTexture"] = newframe()
+    rawset(f, "ExtendedSlot", newframe())  -- Mainline's blue authenticator-slot frame, shown by default
+  end
   return f
 end
 function GetContainerNumSlots(bag) return bags[bag] and bags[bag].size or 0 end
@@ -147,8 +173,87 @@ def test_binding_runs_the_toggle():
 
 
 def test_no_stray_globals():
-    assert new_globals("ForgeBags", BAG_API) == {"SLASH_FORGEBAGS1", "BINDING_NAME_FORGEBAGS_TOGGLE"}
+    assert new_globals("ForgeBags", BAG_API) == {"SLASH_FORGEBAGS1", "BINDING_NAME_FORGEBAGS_TOGGLE", "ForgeBagsNav"}
     # At load it builds its frames; Blizzard's item template needs them named, all under ForgeBagsFrame.
     lua, g, ns = load()
     named = {n for n in g.globalnames().values() if str(n).startswith("ForgeBags")}
-    assert all(n in ("ForgeBagsDB", "ForgeBagsCharDB") or n.startswith("ForgeBagsFrame") for n in named)
+    assert all(n in ("ForgeBagsDB", "ForgeBagsCharDB", "ForgeBagsNav") or n.startswith("ForgeBagsFrame") for n in named)
+
+
+def test_no_blue_extended_slot_frames():
+    lua, g, ns = load()
+    fbag(g)
+    assert not lua.eval("rawget(ForgeBagsFrameBag0Item1, 'ExtendedSlot').shown")
+    assert not lua.eval("rawget(ForgeBagsFrameBag1Item4, 'ExtendedSlot').shown")
+
+
+def focus(g):
+    return g.bindings["PAD1"]
+
+
+def press(g, button):
+    g.ForgeBagsNav.Click(g.ForgeBagsNav, button)
+
+
+def test_bag_key_clicks_the_pad_driver():
+    lua, g, ns = load()
+    assert g.overrides["CTRL-B"] == "ForgeBagsNav:TOGGLE"  # works in combat: no addon code in the way
+
+
+def test_open_borrows_the_dpad_and_a_uses_the_focused_slot():
+    lua, g, ns = load()
+    press(g, "TOGGLE")
+    assert g.ForgeBagsFrame.shown
+    assert g.bindings["PADDUP"] == "ForgeBagsNav:UP" and g.bindings["PAD2"] == "ForgeBagsNav:CLOSE"
+    assert focus(g) == "ForgeBagsFrameBag0Item1:RightButton"  # Blizzard's own right-click on that slot
+    assert list(g.GameTooltip.bagitem.values()) == [0, 1]
+
+
+def test_dpad_walks_rows_and_bags():
+    lua, g, ns = load()  # backpack 16 slots, bag 1 has 10; 12 per row
+    press(g, "TOGGLE")
+    press(g, "LEFT")
+    assert focus(g).startswith("ForgeBagsFrameBag0Item1:")  # nowhere to go
+    press(g, "RIGHT")
+    assert focus(g).startswith("ForgeBagsFrameBag0Item2:")
+    press(g, "LEFT"); press(g, "DOWN")
+    assert focus(g).startswith("ForgeBagsFrameBag0Item13:")  # next row, same column
+    press(g, "DOWN")
+    assert focus(g).startswith("ForgeBagsFrameBag1Item1:")  # into the next bag
+    press(g, "UP")
+    assert focus(g).startswith("ForgeBagsFrameBag0Item13:")  # back to the backpack's last row
+    press(g, "RIGHT"); press(g, "RIGHT"); press(g, "RIGHT"); press(g, "RIGHT")
+    assert focus(g).startswith("ForgeBagsFrameBag1Item1:")  # right off the end of a bag: next bag
+    press(g, "LEFT")
+    assert focus(g).startswith("ForgeBagsFrameBag0Item16:")
+
+
+def test_b_closes_and_hands_the_dpad_back():
+    lua, g, ns = load()
+    press(g, "TOGGLE")
+    press(g, "CLOSE")
+    assert not g.ForgeBagsFrame.shown
+    assert len(g.bindings) == 0
+
+
+def test_slash_and_escape_keep_the_pad_in_step():
+    lua, g, ns = load()
+    fbag(g)  # out of combat /fbag goes through the pad driver
+    assert "PAD1" in g.bindings
+    g.ForgeBagsFrame.Hide(g.ForgeBagsFrame)  # Escape or the X
+    assert len(g.bindings) == 0
+
+
+def test_closed_by_mouse_in_combat_hands_back_after_combat():
+    lua, g, ns = load()
+    g.incombat = True
+    press(g, "TOGGLE")  # the bag key in combat
+    assert g.ForgeBagsFrame.shown
+    g.ForgeBagsFrame.Hide(g.ForgeBagsFrame)
+    assert "PAD1" in g.bindings  # can't change bindings in combat
+    press(g, "RIGHT")
+    assert g.ForgeBagsFrame.shown  # the d-pad is still ours, so show where it is
+    g.ForgeBagsFrame.Hide(g.ForgeBagsFrame)
+    g.incombat = False
+    g.fire("PLAYER_REGEN_ENABLED")
+    assert len(g.bindings) == 0

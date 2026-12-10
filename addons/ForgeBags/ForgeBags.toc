@@ -1,11 +1,12 @@
 ## Interface: 16001
 ## Title: |cff3fa0ffForge|rBags
-## Notes: Your bags in one window, one row per bag with its free space. Opens and works in combat.
+## Notes: Your bags in one window, one row per bag with its free space. Opens and works in combat; the d-pad walks the slots.
 ## Author: Wren (WoWForge)
-## Version: 0.1.1
+## Version: 0.2.0
 ## SavedVariables: ForgeBagsDB
 ## SavedVariablesPerCharacter: ForgeBagsCharDB
 
 Libs\ForgeDB.lua
 Libs\ForgeUI.lua
 ForgeBags.lua
+Pad.lua

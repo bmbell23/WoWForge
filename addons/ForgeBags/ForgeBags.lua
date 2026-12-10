@@ -1,4 +1,4 @@
--- ForgeBags 0.1.1 (#31): the combat test before the real build.
+-- ForgeBags 0.2 (#31): the combat test before the real build.
 -- One window, one row per bag with its free space. Every slot is a Blizzard item button
 -- (ContainerFrameItemButtonTemplate), so right-click uses the item exactly as Blizzard's own
 -- bags do, in combat included. All the buttons are made at load for the biggest bag there is,
@@ -18,6 +18,7 @@ local BAGS = { 0, 1, 2, 3, 4 }  -- the backpack and the four bag slots
 local MAX_SLOTS = 36            -- the biggest bag any client has
 local SIZE, GAP, PAD, LABEL = 37, 4, 14, 16
 local TEMPLATE = "ContainerFrameItemButtonTemplate"
+local EXTRAS = { "ExtendedSlot", "BagIndicator", "BattlepayItemTexture", "NewItemTexture", "UpgradeIcon", "JunkIcon" }
 local EMPTY_ART = "Interface\\PaperDoll\\UI-Backpack-EmptySlot"
 
 local db, frame, title, footer
@@ -144,6 +145,7 @@ function ns.Build()
         table.insert(UISpecialFrames, "ForgeBagsFrame")
     end
     frame:SetScript("OnShow", function() ns.Update() end)
+    frame:SetScript("OnHide", function() if ns.PadClosed then ns.PadClosed() end end)
 
     for _, bag in ipairs(BAGS) do
         -- The holder's ID is the bag: Blizzard's item button reads bag = parent's ID, slot = own ID.
@@ -182,6 +184,12 @@ local function paint(b, bag, slot)
     if SetItemButtonDesaturated then SetItemButtonDesaturated(b, locked and true or false) end
     if SetItemButtonQuality then pcall(SetItemButtonQuality, b, tex and quality or nil, link) end
     if ContainerFrame_UpdateCooldown then pcall(ContainerFrame_UpdateCooldown, holders[bag], b) end
+    -- Mainline extras Blizzard's own bag code would switch off (the blue ExtendedSlot frame is
+    -- for backpack slots unlocked by an authenticator): hide them all, we don't use them.
+    for _, key in ipairs(EXTRAS) do
+        local r = rawget(b, key)
+        if r and r.Hide then r:Hide() end
+    end
     return tex ~= nil
 end
 
@@ -191,9 +199,10 @@ function ns.Update()
     dirty = false
     local cols = math.max(4, math.min(MAX_SLOTS, tonumber(db and db.profile.columns) or 12))
     local y, width = PAD + LABEL + 4, 0
-    local free, total = 0, 0
+    local free, total, sizes = 0, 0, {}
     for _, bag in ipairs(BAGS) do
         local n = math.min(ns.NumSlots(bag), MAX_SLOTS)
+        sizes[bag] = n
         local holder, label = holders[bag], labels[bag]
         if n > 0 then
             local used = 0
@@ -231,12 +240,25 @@ function ns.Update()
     end
     footer:SetText(string.format("%d free of %d", free, total))
     ns.free, ns.total = free, total
+    if ns.PadLayout then ns.PadLayout(sizes, cols) end
     frame:SetSize(math.max(width, 160) + PAD * 2, y + LABEL + PAD)
+end
+
+-- Bag sizes for the gamepad driver even while closed, so a first open in combat can navigate.
+function ns.PadSizes()
+    if not ns.PadLayout then return end
+    local sizes = {}
+    for _, bag in ipairs(BAGS) do sizes[bag] = math.min(ns.NumSlots(bag), MAX_SLOTS) end
+    ns.PadLayout(sizes, math.max(4, math.min(MAX_SLOTS, tonumber(db and db.profile.columns) or 12)))
 end
 
 function ns.Toggle(on)
     if not frame then return end
     if on == nil then on = not frame:IsShown() end
+    if ns.PadToggle and ns.PadToggle(on) then  -- out of combat: through the pad, so it follows
+        if on and dirty then ns.Update() end
+        return
+    end
     if on then
         frame:Show()
         if dirty then ns.Update() end
@@ -250,9 +272,9 @@ end
 -- Slash
 ---------------------------------------------------------------------------
 local function statusLine()
-    return string.format("template %s, %d %s buttons, api %s, frame protected: %s, bag 1 reads as %s, blocked this session: %d",
+    return string.format("template %s, %d %s buttons, api %s, frame protected: %s, bag 1 reads as %s, gamepad %s, blocked this session: %d",
         status.template, status.made, tostring(status.kind), ns.api, tostring(status.protected),
-        tostring(status.bagid), status.blocked)
+        tostring(status.bagid), tostring(status.pad), status.blocked)
 end
 
 SLASH_FORGEBAGS1 = "/fbag"
@@ -294,7 +316,7 @@ end
 events:RegisterEvent("ADDON_LOADED")
 UI.RegisterEvents(events, {
     "BAG_UPDATE", "BAG_UPDATE_DELAYED", "ITEM_LOCK_CHANGED", "BAG_UPDATE_COOLDOWN",
-    "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN",
+    "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_LOGIN", "UPDATE_BINDINGS", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN",
 })
 events:SetScript("OnEvent", function(_, event, arg1, arg2)
     if event == "ADDON_LOADED" then
@@ -315,8 +337,14 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         ns.Log("combat starts" .. ((frame and frame:IsShown()) and " (bags open)" or ""))
     elseif event == "PLAYER_REGEN_ENABLED" then
         ns.Log("combat ends")
+        if ns.PadAfterCombat then ns.PadAfterCombat() end
+        if ns.PadBindKeys then ns.PadBindKeys() end
+        if frame and frame:IsShown() then ns.Update() end  -- bag sizes for the pad, if they changed
+    elseif event == "PLAYER_LOGIN" or event == "UPDATE_BINDINGS" then
+        if ns.PadBindKeys then ns.PadBindKeys() end
+        ns.PadSizes()
     elseif frame then
         -- Contents, locks or cooldowns changed: repaint if we're open, else on the next open.
-        if frame:IsShown() then ns.Update() else dirty = true end
+        if frame:IsShown() then ns.Update() else dirty = true; ns.PadSizes() end
     end
 end)
