@@ -59,6 +59,7 @@ function ClearOverrideBindings() overrides = {} end
 function GetBindingKey(cmd) if cmd == "FORGEBAGS_TOGGLE" then return "CTRL-B" end end
 GameTooltip = newframe("GameTooltip")
 function GameTooltip:SetBagItem(b, s) self.bagitem = { b, s } end
+function GameTooltip:SetOwner(o, anchor) self.owner_anchor = anchor end
 local plainCreate = CreateFrame
 function CreateFrame(kind, name, parent, template)
   if template then templates[#templates + 1] = template end
@@ -158,6 +159,7 @@ def test_hovering_a_bag_lights_its_items():
     fbag(g)
     lua.execute("ForgeBagsFrameBagSlot1.scripts.OnEnter(ForgeBagsFrameBagSlot1)")
     assert button(g, 1, 1).alpha == 1 and button(g, 0, 1).alpha < 0.5
+    assert lua.eval("GameTooltip.owner_anchor") == "ANCHOR_TOP"  # above the bar, not over the grid
     lua.execute("ForgeBagsFrameBagSlot1.scripts.OnLeave(ForgeBagsFrameBagSlot1)")
     assert button(g, 0, 1).alpha == 1
 

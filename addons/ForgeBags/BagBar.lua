@@ -201,7 +201,7 @@ end
 
 function ns.BarTooltip(owner, bag)
     if not GameTooltip then return end
-    GameTooltip:SetOwner(owner, "ANCHOR_BOTTOM")
+    GameTooltip:SetOwner(owner, "ANCHOR_TOP")  -- above the bar, never over the grid
     local id = invSlot(bag)
     if bag == 0 then
         GameTooltip:SetText(BACKPACK_TOOLTIP or "Backpack")
