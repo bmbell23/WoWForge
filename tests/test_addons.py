@@ -254,4 +254,22 @@ def test_download_routes(client):
     ps = client.get("/addons/install.ps1").text
     assert "__WOWFORGE__" not in ps and "/addons/index.json" in ps
     assert client.get("/addons/Nope.zip").status_code == 404
+    assert "/addons/install.bat" in client.get("/addons").text
+
+
+def test_double_click_installer(client):
+    r = client.get("/addons/install.bat")
+    assert r.status_code == 200
+    assert 'filename="WoWForge-addons.bat"' in r.headers["content-disposition"]
+    bat = r.text
+    assert "__WOWFORGE__" not in bat
+    assert 'irm http://testserver/addons/install.ps1 | iex' in bat
+    assert "-ExecutionPolicy Bypass" in bat and "pause" in bat
+    assert all(line.endswith("\r") for line in bat.split("\n")[:-1])  # CRLF for cmd.exe
+
+
+def test_preview_installer_is_named_for_its_port(client):
+    r = client.get("http://testserver:18219/addons/install.bat")
+    assert 'filename="WoWForge-addons-18219.bat"' in r.headers["content-disposition"]
+    assert "http://testserver:18219/addons/install.ps1" in r.text
     assert "ForgeXP" in client.get("/addons").text

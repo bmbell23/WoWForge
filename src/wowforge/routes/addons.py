@@ -23,6 +23,27 @@ def installer(request: Request):
                              media_type="text/plain; charset=utf-8")
 
 
+# A double-click installer for the WoW PC: runs install.ps1 from the server it came from.
+BATCH = (
+    "@echo off\r\n"
+    "title WoWForge addons\r\n"
+    "echo Updating WoWForge addons from __WOWFORGE__ ...\r\n"
+    "echo.\r\n"
+    'powershell -NoProfile -ExecutionPolicy Bypass -Command "irm __WOWFORGE__/addons/install.ps1 | iex"\r\n'
+    "echo.\r\n"
+    "pause\r\n"
+)
+
+
+@router.get("/addons/install.bat")
+def installer_bat(request: Request):
+    base = str(request.base_url).rstrip("/")
+    port = request.url.port
+    name = "WoWForge-addons.bat" if port in (None, 8019) else f"WoWForge-addons-{port}.bat"
+    return Response(BATCH.replace("__WOWFORGE__", base), media_type="application/octet-stream",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 @router.get("/addons/{name}.zip")
 def download(name: str):
     a = addons.get(name)
